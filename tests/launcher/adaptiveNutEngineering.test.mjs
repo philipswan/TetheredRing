@@ -10,7 +10,8 @@ const near = (a,b) => assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`)
 test('magnetic sizing returns all contact dimensions and responds to force and flux density', () => {
   const p = createParameterDefinitions(), specs = {}
   const sizing = adaptiveNutEngineering(p,specs,1e6)
-  near(sizing.grapplerPadContactLength*sizing.grapplerPadContactWidth*sizing.launcherGrapplerTotalContactFlights,sizing.launcherGrapplerTotalContactArea)
+  near((sizing.grapplerInnerPoleFaceAreaPerPad+sizing.grapplerOuterPoleFaceAreaPerPad)*
+    p.adaptiveNutNumGrapplers.value*sizing.launcherGrapplerTotalContactFlights,sizing.launcherGrapplerActualContactArea)
   near(adaptiveNutEngineering(p,{},2e6).grapplerPadContactLength,2*sizing.grapplerPadContactLength)
   p.launcherMassDriverScrewFlightSaturationFluxDensity.value *= 2
   near(adaptiveNutEngineering(p,{},1e6).grapplerPadContactLength,sizing.grapplerPadContactLength/4)

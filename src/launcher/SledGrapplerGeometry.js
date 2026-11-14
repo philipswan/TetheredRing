@@ -332,7 +332,7 @@ class SledGrapplerGeometry extends BufferGeometry {
 
       // g, gPlus, and midwayGPlus are all distances measured from the start of the screw.
       const midwayGPlus = g + grapplerMidOffset
-      const averageRadius = (shaftRadius + threadRadius) / 2
+      const averageRadius = (shaftRadiusPlus + threadRadius) / 2
       const averageRadiusTimes2Pi = 2 * Math.PI * averageRadius
 
       // The following code calculates lengthOfScrewsSpiralPath at the location of each grappler.

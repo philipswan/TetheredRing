@@ -778,12 +778,16 @@ export function define_genLauncherSpecs() {
     specs['forwardForce'] = {value: forwardForce, units: "N"}
     print("forwardForce, ", forwardForce, "N")
 
-    const maxForceOnScrewFlights = forwardForce * screwFlightMaxSlope
+    const magneticContact = adaptiveNutEngineering(dParamWithUnits,specs,forwardForce)
+    if (!magneticContact.launcherGrapplerPoleLayoutValid) {
+      print('Magnetic contact unavailable: the pad radial envelope cannot fit both poles and their gap.')
+    }
+    const {maxForceOnScrewFlights,maxTorqueOnEachScrew,launcherGrapplerTotalNormalForce} = magneticContact
     specs['maxForceOnScrewFlights'] = {value: maxForceOnScrewFlights, units: "N"}
     print("maxForceOnScrewFlights, ", maxForceOnScrewFlights, "N")
 
 
-    const maxTorqueOnEachScrew = maxForceOnScrewFlights * midPadRadius / launcherMassDriverNumScrews  // torque = force x radius (was force / radius)
+    // Sum each pole's radius × tangential traction integral; preserves torque*omega = thrust*speed.
     specs['maxTorqueOnEachScrew'] = {value: maxTorqueOnEachScrew, units: "N*m"}
     print("maxTorqueOnEachScrew, ", myFormat(maxTorqueOnEachScrew), "N*m")
 
@@ -799,7 +803,14 @@ export function define_genLauncherSpecs() {
     const numFlightsContactedPerScrew = dParamWithUnits['launcherMassDriverNumFlightsContactedPerScrew'].value
     const {grapplerPadContactLength,grapplerPadContactWidth,launcherGrapplerTotalContactFlights,
       launcherScrewFlightAverageMagneticFluxDensity,launcherGrapplerAttractiveForcePerMeterSquared,launcherGrapplerTotalContactArea} =
-      adaptiveNutEngineering(dParamWithUnits,specs,maxForceOnScrewFlights)
+      magneticContact
+    for (const [key, value] of Object.entries(magneticContact)) {
+      if (key.startsWith('grapplerInnerPole') || key.startsWith('grapplerOuterPole') ||
+          ['grapplerInterPoleRadialGap','grapplerEffectiveTorqueRadius','launcherGrapplerTotalNormalForce',
+            'launcherGrapplerActualContactArea','launcherGrapplerAxialForceCapacity','launcherGrapplerMagneticLoadFraction'].includes(key)) {
+        print(key, myFormat(value, 6), specs[key].units)
+      }
+    }
 
     //const grapplerPowerPerNewton = dParamWithUnits['launcherGrapplerPowerPerNewton'].value // W/N
     let grapplerPowerPerNewton = 0
@@ -811,7 +822,7 @@ export function define_genLauncherSpecs() {
     specs['grapplerPowerPerNewton'] = {value: grapplerPowerPerNewton, units: 'W/N'}
     print('grapplerPowerPerNewton', myFormat(grapplerPowerPerNewton, 6), "W/N")
 
-    const grapplerPeakPower = maxForceOnScrewFlights * grapplerPowerPerNewton
+    const grapplerPeakPower = launcherGrapplerTotalNormalForce * grapplerPowerPerNewton
     specs['grapplerPeakPower'] = {value: grapplerPeakPower, units: 'W'}
     print('grapplerPeakPower', myFormat(grapplerPeakPower/1e3, 3), "kW")
 
@@ -1063,7 +1074,7 @@ export function define_genLauncherSpecs() {
     print("setting the max thread slope to", myFormat(screwFlightMaxSlope, 2), "m/m.")
     print("The launch train requires", myFormat(forwardForce/1e6, 2), "MN of thrust, resulting in", myFormat(maxForceOnScrewFlights/1e6, 2), "MN of maximum lateral force spread across", myFormat(numFlightsContactedPerScrew*launcherMassDriverNumScrews), "screw flights.")
     print("With a magnetic flux density of", myFormat(launcherScrewFlightAverageMagneticFluxDensity, 2), "T,")
-    print("the attractive force per square meter is", myFormat(launcherGrapplerAttractiveForcePerMeterSquared/1e6, 2), "MN/m^2")
+    print("the maximum attractive pressure per total pole-face area is", myFormat(launcherGrapplerAttractiveForcePerMeterSquared/1e6, 2), "MN/m^2")
     print("requiring a magnetic pad interface area of", myFormat(launcherGrapplerTotalContactArea), "m^2.")
     print("Assuming a pad radial length of", myFormat(grapplerPadContactWidth, 2), "m,")
     print("the adaptive nut must be", myFormat(grapplerPadContactLength), "m long.")

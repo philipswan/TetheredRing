@@ -458,6 +458,9 @@ export function createParameterDefinitions() {
   // Grapplers
   adaptiveNutNumGrapplers: {value: 64, units: '', autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},
   adaptiveNutGrapplerMagnetThickness: {value: 0.1, units: '', autoMap: true, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},
+  // Radially separated poles share magnetic flux; their face areas are defined at the exit design speed.
+  adaptiveNutGrapplerInterPoleGap: {value: 0.01, units: 'm', autoMap: true, min: 0, max: 0.1, step: 0.001, onChange: 'updateLauncher', folder: 'Grapplers'},
+  adaptiveNutGrapplerInnerPoleAreaFraction: {value: 0.5, units: '', autoMap: true, min: 0.05, max: 0.95, step: 0.01, onChange: 'updateLauncher', folder: 'Grapplers'},
   adaptiveNutBetweenGrapplerFactor: {value: 0.5, units: '', autoMap: true, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},
   adaptiveNutShaftToGrapplerPad: {value: 0.172, units: 'm', autoMap: true, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},
   adaptiveNutGrapplerPadLiftAwayDistance: {value: 0.01, units: 'm', autoMap: true, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},
