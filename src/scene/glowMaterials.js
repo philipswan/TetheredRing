@@ -21,9 +21,10 @@ let glowTube = null
 // GlowTube (src/scene/GlowTube.js): drawn on the bounding tube's far side only. Set
 // uniforms.glowPixelAngle (radians per drawing-buffer pixel) before drawing.
 export function glowTubeMaterial() {
-  glowTube ??= new THREE.ShaderMaterial({
+  if (glowTube) return glowTube
+  glowTube = new THREE.ShaderMaterial({
     name: 'glowTube',
-    uniforms: { glowPixelAngle: { value: 0 } },
+    uniforms: { glowPixelAngle: { value: 0 }, glowClipPlane: { value: new THREE.Vector4(0, 0, 0, 1) } },
     vertexShader: glowTubeVertexShader,
     fragmentShader: glowTubeFragmentShader,
     side: THREE.BackSide,
@@ -31,6 +32,18 @@ export function glowTubeMaterial() {
     depthWrite: false,
     ...screen,
   })
+  const parentToView = new THREE.Matrix4(), viewPlane = new THREE.Plane()
+  glowTube.onBeforeRender = (_renderer, _scene, camera, _geometry, tube) => {
+    const uniform = glowTube.uniforms.glowClipPlane.value
+    if (tube.clipPlane) {
+      parentToView.multiplyMatrices(camera.matrixWorldInverse, tube.parent.matrixWorld)
+      viewPlane.copy(tube.clipPlane).applyMatrix4(parentToView)
+      uniform.set(...viewPlane.normal, viewPlane.constant)
+    } else {
+      uniform.set(0, 0, 0, 1)
+    }
+    glowTube.uniformsNeedUpdate = true
+  }
   glowTube.userData.keep = true
   return glowTube
 }

@@ -20,7 +20,7 @@ import { referenceFrame } from '../core/ReferenceFrame.js'
 import { createSolarArrayLayer } from './SolarArray.js'
 import { createTransitTubeLayer } from './TransitTubeSegment.js'
 import { createTransitTrackLayers } from './TransitTrackSegment.js'
-import { virtualTransitVehicle } from './TransitVehicle.js'
+import { prepareTransitVehicleMaterials, virtualTransitVehicle } from './TransitVehicle.js'
 import { virtualRingTerminus } from './RingTerminus.js'
 import { virtualGroundTerminus } from './GroundTerminus.js'
 import { virtualElevatorCar } from './ElevatorCar.js'
@@ -152,6 +152,7 @@ export class transitSystem {
   loadModels(dParamWithUnits, specs, genSpecs) {
     const fbxloader = new FBXLoader()
     const prepare = (pool, objName, scaleFactor) => (object) => {
+      if (objName === 'transitVehicle') prepareTransitVehicleMaterials(object)
       if (objName == 'ringTerminus') {
         // Delete the tube and tracks from the model
         for (let i = 0; i<5; i++) {

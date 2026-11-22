@@ -1,18 +1,51 @@
 /* global window */
 // npm run smoke -- --url-params "preset=SpaceportLauncher&quality=low" --steps tests/browser/spaceport.steps.mjs
 export default async function ({page, screenshot}) {
-  const report = await page.evaluate(async () => {
+  const originalZoom = await page.evaluate(async () => {
+    const {app} = window.tetheredRing, l = app.launchSystem
+    const {Vector3} = await import('/node_modules/three/build/three.module.js')
+    app.shots.pause(); app.clock.paused = true
+    const exit = l.evacuatedTubeCurve.getPointAt(1), normal = l.evacuatedTubeCurve.getTangentAt(1)
+    const distance = p => p.clone().sub(exit).dot(normal)
+    const handoff = l.spaceportReleaseTime + l.timeWithinEvacuatedTube
+    const halfTransit = l.glow.noseToBase * app.d.launcherVisualLengthScale.value / (2 * l.launchVehicleAirSpeedAtExit)
+    for (const offset of [-1.01, -0.25, 0.25, 1.1, -1.01, -0.25]) {
+      app.shots.jumpToSimTime(handoff + offset * halfTransit); app.step(0)
+      const model = l.movingObjectClass('virtualLaunchVehicles').activeObjects.get(0).model
+      const hull = model.getObjectByName('launchVehicle_body')
+      hull.geometry.computeBoundingBox()
+      const nose = l.scene.worldToLocal(hull.localToWorld(new Vector3(0, hull.geometry.boundingBox.max.y, 0)))
+      const nozzle = l.scene.worldToLocal(hull.localToWorld(new Vector3()))
+      const tubes = l.glow.inUse.get(0)
+      const air = l.spaceportMission.atmosphere.at(l.timeWithinEvacuatedTube + offset * halfTransit)
+      if ((air.thrust > 0) !== (offset > 0)) throw new Error('Visual exposure changed physical thrust timing')
+      if (Boolean(tubes?.trail.visible) !== (distance(nose) > 0)) throw new Error(`Shock disagrees with displayed nose at ${offset}`)
+      if (Boolean(tubes?.plume.visible) !== (distance(nozzle) > 0 && offset > 0)) throw new Error(`Exhaust disagrees with nozzle at ${offset}`)
+      if (!tubes) continue
+      const trail = tubes.trail
+      if (nose.distanceTo(trail.position) > 0.1) throw new Error('Shock detached from displayed nose')
+      const last = new Vector3().fromArray(trail.rings, 7 * (trail.count - 1)).add(trail.position)
+      if (Math.abs(distance(last)) > 0.1) throw new Error(`Wake does not end at the EET mouth at ${offset}`)
+    }
+    const zoom = app.camera3d.zoom
+    app.camera3d.zoom = zoom * 18; app.camera3d.updateProjectionMatrix(); app.render()
+    return zoom
+  })
+  await screenshot('partial-exit')
+  const report = await page.evaluate(async originalZoom => {
     const {app} = window.tetheredRing, l = app.launchSystem, m = l.spaceportMission
     const {Vector3} = await import('/node_modules/three/build/three.module.js')
+    app.camera3d.zoom = originalZoom; app.camera3d.updateProjectionMatrix()
     if (!m || !l.spaceportStation) throw new Error('Missing rendezvous mission')
     if (Math.abs(m.radius - l.planetRadius - 300000) > 0.2) throw new Error('Wrong apogee altitude')
     if (Math.abs(m.circularSpeed - m.entrySpeed - 1000) > 0.1) throw new Error('Wrong apogee velocity deficit')
     const Class = l.movingObjectClass('virtualLaunchVehicles'), ref = Class.refFrames[0]
     const rendezvous = l.spaceportReleaseTime + m.apogeeTime
     app.shots.pause(); app.clock.paused = true
-    app.shots.jumpToSimTime(l.spaceportReleaseTime + l.timeWithinEvacuatedTube + 1)
+    const afterTail = l.glow.noseToBase * app.d.launcherVisualLengthScale.value / l.launchVehicleAirSpeedAtExit
+    app.shots.jumpToSimTime(l.spaceportReleaseTime + l.timeWithinEvacuatedTube + afterTail)
     app.step(0)
-    const air = m.atmosphere.at(l.timeWithinEvacuatedTube + 1)
+    const air = m.atmosphere.at(l.timeWithinEvacuatedTube + afterTail)
     const effects = l.glow.inUse.get(0)
     if (!(air.massFlowRate > 0 && air.thrust > 0 && m.atmosphere.remaining > 0)) throw new Error('Drag-compensating rocket is not burning')
     if (!effects?.trail.visible || !effects?.plume.visible) throw new Error('Plasma or rocket exhaust is not visible after tube exit')
@@ -36,8 +69,22 @@ export default async function ({page, screenshot}) {
     if (obj.model.scale.x / obj.model._physicalRenderScale.x !== app.d.launcherVisualRadiusScale.value) throw new Error('Radius exaggeration missing')
     if (leading.isMesh) throw new Error('Yellow leading-edge ball was not removed')
     if (Math.abs(frame.centre.length() - frame.f.point.length()) > 100) throw new Error('Spacecraft moved off its physical trajectory')
-    if (leadingPosition.length() - frame.centre.length() < 6000) throw new Error('Station display is not above spacecraft')
-    if (app.d.showAdaptiveNuts.value || app.d.numVirtualAdaptiveNuts.value) throw new Error('Adaptive nut still enabled')
+    const trackRadius = l.spaceportStation.root.getObjectByName('spaceportCaptureTrack').geometry.parameters.radius
+    const hull = obj.model.getObjectByName('launchVehicle_body')
+    hull.geometry.computeBoundingBox()
+    const hullTop = hull.geometry.boundingBox.max.z * obj.model.scale.z
+    if (leadingPosition.length() - frame.centre.length() <= trackRadius + hullTop) throw new Error('Station display overlaps spacecraft')
+    if (!app.d.showAdaptiveNuts.value) throw new Error('Adaptive nut is not visible by default')
+    if (app.d.numVirtualAdaptiveNuts.value < 1) throw new Error('Adaptive nut has no render capacity')
+    const nutClass = l.movingObjectClass('virtualAdaptiveNuts')
+    app.store.set('showAdaptiveNuts', false)
+    app.store.derive()
+    app.updateLauncher()
+    if (nutClass.isVisible || nutClass.numObjects > 0) throw new Error('Hiding adaptive nuts did not disable the Spaceport nut')
+    app.store.set('showAdaptiveNuts', true)
+    app.store.derive()
+    app.updateLauncher()
+    if (!nutClass.isVisible || nutClass.numObjects !== 1) throw new Error('Showing adaptive nuts did not restore the Spaceport nut')
     // The station must not oscillate relative to the tracked vehicle around
     // capture completion (~816 s), where event samples have unequal spacing.
     for (let k = -360; k <= 360; k++) {
@@ -56,7 +103,7 @@ export default async function ({page, screenshot}) {
     return {rendezvous, apogeeAltitude: m.radius - l.planetRadius,
       apogeeSpeed: m.entrySpeed, circularSpeed: m.circularSpeed,
       captureDuration: m.captureDuration, captureDistance: m.captureDistance}
-  })
+  }, originalZoom)
   console.log(JSON.stringify(report))
   await screenshot('rendezvous')
   await page.evaluate(() => {

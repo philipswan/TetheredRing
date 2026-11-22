@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { CatmullRomSuperCurve3 } from '../curves/SuperCurves.js'
 import { ShapeUtils } from 'three'
 import { VirtualObject } from './VirtualObject.js'
 
@@ -18,35 +17,40 @@ export class massDriverRailModel {
   }
 
   update(dParamWithUnits) {
-    this.shape = this.createShape(dParamWithUnits)
+    const radial = dParamWithUnits.launcherVisualRadiusScale?.value ?? 1
+    this.displayWidth = dParamWithUnits.launcherMassDriverRailWidth.value * radial
+    this.displayHeight = dParamWithUnits.launcherMassDriverRailHeight.value * radial
+    this.displayX = (1 - radial) * dParamWithUnits.launchVehicleSidewaysOffset.value
+    this.displayZ = (1 - radial) * dParamWithUnits.launchVehicleUpwardsOffset.value + radial * dParamWithUnits.launchRailUpwardsOffset.value
     this.massDriverRailSegments = dParamWithUnits['numVirtualMassDriverRails'].value
   }
 
   createModel(curve, segmentIndex) {
 
     const modelLengthSegments = 32    // This model, which is a segment of the whole mass driver, is itself divided into this many lengthwise segments
-    const railPoints = []
 
     // Now we need a reference point in the middle of this segment of the whole mass driver
     const modelsCurvePosition = (segmentIndex + 0.5) / this.massDriverRailSegments
     const refPoint = curve.getPointAt(modelsCurvePosition)
     
-    const modelForward = new THREE.Vector3(0, 1, 0) // The direction that the model considers "forward"
-    const modelUpward = new THREE.Vector3(0, 0, 1)  // The direction that the model considers "upward"
-    const orientation = curve.getQuaternionAt(modelsCurvePosition, modelForward, modelUpward).invert()
+    const orientation = curve.getQuaternionAt(modelsCurvePosition).invert()
 
-    // We need to define a curve for this segment of the mass driver, and then use that curve to create a rail geometry for this model
-    for (let i = 0; i<=modelLengthSegments; i++) {
-      const modelsCurvePosition = (segmentIndex + i/modelLengthSegments) / this.massDriverRailSegments
-      railPoints.push(curve.getPointAt(modelsCurvePosition).sub(refPoint).applyQuaternion(orientation))
+    // Sweep the displayed rail pocket in the sled's right/up frame at each
+    // physical station. Scaling the mesh instead would also distort its path.
+    const stations = Array.from({length: modelLengthSegments + 1}, (_, i) => {
+      const d = (segmentIndex + i / modelLengthSegments) / this.massDriverRailSegments
+      return {point: curve.getPointAt(d).sub(refPoint).applyQuaternion(orientation),
+        rotation: curve.getQuaternionAt(d).premultiply(orientation)}
+    })
+    const massDriverRailGeometry = new THREE.BoxGeometry(this.displayWidth, 1, this.displayHeight, 1, modelLengthSegments, 1)
+    const positions = massDriverRailGeometry.attributes.position, vertex = new THREE.Vector3()
+    for (let i = 0; i < positions.count; i++) {
+      vertex.fromBufferAttribute(positions, i)
+      const station = stations[Math.round((vertex.y + 0.5) * modelLengthSegments)]
+      vertex.set(vertex.x + this.displayX, 0, vertex.z + this.displayZ).applyQuaternion(station.rotation).add(station.point)
+      positions.setXYZ(i, vertex.x, vertex.y, vertex.z)
     }
-    const massDriverSegmentCurve = new CatmullRomSuperCurve3(railPoints)
-    const extrudeSettings = {
-      steps: modelLengthSegments,
-      depth: 1,
-      extrudePath: massDriverSegmentCurve
-    }
-    const massDriverRailGeometry = new THREE.ExtrudeGeometry(this.shape, extrudeSettings)
+    massDriverRailGeometry.computeVertexNormals()
     massDriverRailGeometry.name = "massDriverRailGeometry"
     // ToDo: We are creating multiple identical materials here.  We should create one material and reuse it.
     // Hack for Hawaii clip
@@ -114,7 +118,6 @@ export class virtualMassDriverRail extends VirtualObject {
   static update(dParamWithUnits, versionNumber) {
     virtualMassDriverRail.numObjects = dParamWithUnits['showMassDriverRail'].value ? dParamWithUnits['numVirtualMassDriverRails'].value : 0
     virtualMassDriverRail.isVisible = dParamWithUnits['showMassDriverRail'].value
-    virtualMassDriverRail.upwardsOffset = dParamWithUnits['launchRailUpwardsOffset'].value
     virtualMassDriverRail.isDynamic = false
     virtualMassDriverRail.hasChanged = true
     virtualMassDriverRail.versionNumber = versionNumber
@@ -125,6 +128,6 @@ export class virtualMassDriverRail extends VirtualObject {
   }
 
   placeAndOrientModel(om, refFrame) {
-    this.placeAtD(om, refFrame, virtualMassDriverRail.upwardsOffset)
+    this.placeAtD(om, refFrame)
   }
 }

@@ -21,15 +21,19 @@ the radial support needed to keep the slower spacecraft at the station's radius.
 After capture, spacecraft and station coast together at circular speed. The vehicle
 continues orbiting and remains trackable beyond the sampled trajectory. The station's displayed
 altitude is raised throughout the scene so the spacecraft remains visible below it.
-The spacecraft follows its physical trajectory without a visual shift on approach. The adaptive nut is hidden in this preset.
+The spacecraft follows its physical trajectory without a visual shift on approach.
+Its hull is opaque; onboard and trackside figures are off. One adaptive nut is
+shown, with its body length and grappler span set to the vehicle's hull length.
 
 The evacuated tube ends at 14 km, slightly below the original 15 km design.
 The rocket throttles to cancel aerodynamic drag (the existing non-adaptive thrust
 mode), preserving the designed trajectory rather than circularizing it. The preset
 carries 3,000 kg of propellant and permits up to 514.49 kg/s, with a drag coefficient
 of 0.035. Thrust demand and fuel consumption are checked against those limits.
-Exact time-based airspeed, drag and flow telemetry drives plasma and exhaust;
-their displayed geometry follows the vehicle's render-only scale controls.
+The shock starts at the displayed nose as it crosses the tube mouth and covers
+only the exposed hull. The wake and exhaust extend back from the displayed
+nozzle once it clears the mouth. This does not advance drag, thrust or fuel use:
+those still start at the physical exit.
 
 The station orbit remains prescribed without recoil, and its structural and power
 systems are not modelled. A station shorter than its required capture distance is
@@ -39,9 +43,9 @@ The Launcher controls include `spaceportApogeeAltitude`, `spaceportVelocityDefic
 `spaceportStationLength`, and `spaceportCaptureAcceleration`. Engineering specs
 include apogee and circular speeds, rendezvous time, capture time and track use.
 
-`launcherVisualRadiusScale` magnifies vehicle, sled, nut and tube cross sections.
+`launcherVisualRadiusScale` magnifies vehicle, sled, nut, rail and tube cross sections.
 `launcherVisualLengthScale` magnifies only the vehicle, sled and nut lengths.
-The preset uses 2,000x radius and 900x length for visibility from the overview.
+The preset uses 1,000x radius and 900x length for visibility from the overview.
 Both default to 1 in other presets. These are render transforms: physical dimensions,
 launcher path lengths, trajectories, masses, costs and engineering sizing are unchanged.
 Storage uses a separate display layout to contain the exaggerated hardware while

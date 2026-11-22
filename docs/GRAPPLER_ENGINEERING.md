@@ -324,3 +324,40 @@ history, and cancels a full 704-grappler build by changing mode. The repeated-mo
 responsiveness diagnostic above now uses the 64-grappler configuration and awaits
 background build readiness before checking the chart and scrubbing. The earlier
 stall timings document behavior before background planning was introduced.
+
+### Grip-linking candidate cache
+
+Low-speed linking caches the eligible grip opportunities for each requested grid
+time. Those candidates depend only on the fixed opportunity intervals and landing
+eligibility, so the same lists can be reused across layers and expanded planning
+horizons. Busy-slot checks still run on every attempt, and candidate order retains
+the original tie-breaking. The cache is lazy and local to one plan build; it is
+released after low-speed planning returns.
+
+Regression fixtures captured from the uncached planner compare complete grips,
+join times, handover, and support guarantees, including a growing planning horizon.
+Run them with `node --test tests/launcher/grapplerLowSpeed.test.mjs`.
+A 256-grappler, 24-second synthetic linking benchmark decreased from 19.8 seconds
+to 8.4 seconds (about 2.4x) with identical complete-plan hashes. This measures the
+linking algorithm, not total launch setup or rendering time.
+On the Hawaii trajectory with auto-sizing disabled, linking decreased from 6.6 s
+to 1.3 s for 64 grapplers (20 m), and from 17.9 s to 6.0 s for 128 grapplers
+(40 m, preserving spacing). Complete low-speed plan hashes matched the uncached
+planner in both comparisons. These are representative wall-clock measurements;
+the full 704-grappler build speedup was not measured by this comparison.
+
+### Scheduled support through a run with no permanent lattice handover
+
+The lattice's minimum support over the remainder of a launch can be zero during
+braking or screw exit. In that case no permanent handover from low-speed chains
+exists. Previously, exhausting the handover search discarded those chains and
+returned an empty grip plan, parking every Scheduled grappler for the entire run.
+The planner now retains the chains through their natural ends. Its support bound
+is the rolling minimum over the preceding hop, which can fall as grips end; it
+does not claim support after screw exit. Successful permanent handovers retain
+the existing scheduling behavior.
+
+`grapplerScheduledSupport.test.mjs` covers that no-handover case and actual Hawaii
+playback. The background-build browser test now requires attached displayed pads,
+positive acceleration support, and nonzero peak/chart forces in addition to
+worker/main-thread agreement. Matching two zero-force traces is no longer enough.

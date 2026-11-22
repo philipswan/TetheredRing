@@ -1,4 +1,4 @@
-import { resetLauncherVisualScale, applyLauncherVisualScale } from './launcherVisuals.js'
+import { launchTrainVisualPivot, resetLauncherVisualScale, applyLauncherVisualScale, visuallyScaleLauncherPoint } from './launcherVisuals.js'
 import { queuedTrainState } from './launchQueue.js'
 // Shared base classes for the launcher's "virtual objects".
 //
@@ -303,7 +303,7 @@ export class MovingVirtualObject extends VirtualObject {
         obj.placeAndOrientModel(obj.model, refFrame)
         if (this.visualScale) {
           const frame = obj.frameAt(refFrame, obj.clampedDeltaT(refFrame))
-          applyLauncherVisualScale(obj.model, this.visualScale, frame.centre)
+          applyLauncherVisualScale(obj.model, this.visualScale, launchTrainVisualPivot(frame, this.vehicleCentreOffset))
         }
       }
     })
@@ -362,8 +362,11 @@ export class MovingVirtualObject extends VirtualObject {
       deltaT = Math.max(-this.constructor.queueLead(), Math.min(pathDuration(refFrame.curve), adj - this.timeLaunched))
     }
     const frame = this.frameAt(refFrame, deltaT)
+    const position = this.constructor.visualScale
+      ? visuallyScaleLauncherPoint(frame.centre, launchTrainVisualPivot(frame, this.constructor.vehicleCentreOffset), frame.orientation, this.constructor.visualScale)
+      : frame.centre
     return {
-      position: frame.centre,
+      position,
       forward: frame.forward,
       upward: frame.upward,
       rightward: frame.rightward,

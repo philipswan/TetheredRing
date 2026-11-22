@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { GlowTube } from '../scene/GlowTube.js'
 import { glowTubeMaterial } from '../scene/glowMaterials.js'
 import { virtualLaunchVehicle, launchVehicleNozzleDimensions } from './LaunchVehicle.js'
-import { exhaustPlume, plasmaTrailPoint, shockLayerEmission } from './hypersonicGlow.js'
+import { exhaustPlume, plasmaTrailPoint, shockLayerEmission, PLUME_MAX_LENGTH } from './hypersonicGlow.js'
+import { launchTrainVisualPivot, visuallyScaleLauncherPoint } from './launcherVisuals.js'
 
 // The light of the launch vehicles in flight through the air (physics in hypersonicGlow.js), from the
 // moment each leaves the evacuated tube:
@@ -21,6 +22,7 @@ import { exhaustPlume, plasmaTrailPoint, shockLayerEmission } from './hypersonic
 // App.render draws `scene` before the clouds with the camera under the cloud tops and after them above.
 
 const TRAIL_RINGS = 96
+const HULL_RINGS = 16
 const PLUME_RINGS = 40
 const TRAIL_COOLING_TIMES = 6        // the trail is drawn back to this many cooling times (e^-6 = 0.25%)
 const MIN_EMISSION = 1e-4            // a trail or plume whose emissivity stays below this is not drawn
@@ -68,6 +70,8 @@ export class LaunchVehicleGlow {
     const bodyRadius = d['launchVehicleRadius'].value * radialScale
     const hullLength = d['launchVehicleBodyLength'].value + d['launchVehicleNoseconeLength'].value
     this.noseToBase = (isLunar ? Math.max(hullLength * 0.6, 2 * d['launchVehicleRadius'].value) : hullLength) * forwardScale
+    this.noseReach = d.launchVehicleForwardsOffset.value + this.noseToBase * (1 + this.visualLengthScale) / 2
+    this.exitReach = Math.abs(d.launchVehicleForwardsOffset.value) + (this.noseToBase + PLUME_MAX_LENGTH) * this.visualLengthScale
     this.shape = {
       noseToBase: this.noseToBase,
       bodyRadius,
@@ -92,14 +96,31 @@ export class LaunchVehicleGlow {
     const used = new Set()
     this.anyVisible = false
     if (refFrame && v.isVisible && v.numObjects > 0 && this.planetSpec && (this.showPlasma || this.showExhaust)) {
+      const tube = refFrame.curve.exitTube
+      // The deploying tube moves: read its current mouth, in planet coordinates.
+      const mouth = tube && new THREE.Plane().setFromNormalAndCoplanarPoint(tube.getTangentAt(1).normalize(), tube.getPointAt(1))
+      const exitStation = tube && refFrame.curve.getLength() - refFrame.curve.superCurves.at(-1).getLength()
       v.activeObjects.forEach((obj, launchIndex) => {
         const deltaT = obj.deltaTAt(refFrame)
         if (deltaT === null) return
         const now = obj.frameAt(refFrame, deltaT)
-        if (now.f.curve.name !== 'freeFlightPositionCurve') return   // still in the tube (or on the ramp)
+        const inFlight = now.f.curve.name === 'freeFlightPositionCurve'
+        if (!inFlight) {
+          if (!tube) return
+          // An earlier turn of a coiled tube can lie beyond the mouth plane
+          // without reaching the opening. Only the final approach can emerge.
+          const station = now.f.res.relevantCurveStartDistance + now.f.distance
+          if (exitStation - station > this.noseReach) return
+        }
+        // The exit is a local boundary, not an infinite plane cutting later orbits.
+        const oldest = now.f.t - TRAIL_COOLING_TIMES * this.coolingTime
+        const plane = mouth && (!inFlight || oldest <= 0 ||
+          now.f.curve.tTod(Math.min(oldest, now.f.curve.getDuration())) <= this.exitReach) ? mouth : null
+        if (plane && plane.distanceToPoint(this.displayPoint(now, this.nose(now))) <= 0) return
         const tubes = this.tubesFor(launchIndex)
-        const trail = this.showPlasma && this.buildTrail(tubes.trail, obj, refFrame, deltaT, now, planetRadius)
-        const plume = this.showExhaust && this.buildPlume(tubes.plume, now, planetRadius)
+        tubes.trail.clipPlane = tubes.plume.clipPlane = plane
+        const trail = this.showPlasma && this.buildTrail(tubes.trail, obj, refFrame, deltaT, now, planetRadius, plane)
+        const plume = inFlight && this.showExhaust && this.buildPlume(tubes.plume, now, planetRadius, plane)
         if (trail || plume) {
           used.add(launchIndex)
           this.anyVisible = true
@@ -149,50 +170,68 @@ export class LaunchVehicleGlow {
   }
 
   displayPoint(frame, point) {
-    const offset = point.clone().sub(frame.centre)
-    const along = offset.dot(frame.modelForward)
-    return frame.centre.clone().addScaledVector(offset, this.visualRadiusScale)
-      .addScaledVector(frame.modelForward, along * (this.visualLengthScale - this.visualRadiusScale))
+    return visuallyScaleLauncherPoint(point, launchTrainVisualPivot(frame), frame.orientation,
+      {radius: this.visualRadiusScale, length: this.visualLengthScale})
   }
 
   nose(frame) {
     return frame.position.clone().addScaledVector(frame.modelForward, this.noseToBase)
   }
 
-  // The plasma trail: rings from the nose back along the path the nose has taken, closely spaced near
-  // the vehicle (ages growing as the cube of the ring number) and reaching back TRAIL_COOLING_TIMES
-  // cooling times, or to the tube's exit if the vehicle left it more recently.
-  buildTrail(tube, obj, refFrame, deltaT, now, planetRadius) {
-    const sinceExit = now.f.t
-    const span = Math.min(TRAIL_COOLING_TIMES * this.coolingTime, sinceExit)
-    if (!(span > 0)) return false
-    const head = this.nose(now)
-    tube.begin(head)
+  addPlasmaRing(tube, point, age, distance, emission) {
     const rgb = this.rgb
-    let s = 0
-    let previous = head
-    let peak = 0
-    for (let k = 0; k < TRAIL_RINGS; k++) {
-      const age = span * (k / (TRAIL_RINGS - 1)) ** 3
-      const frame = k === 0 ? now : obj.frameAt(refFrame, deltaT - age)
-      const p = k === 0 ? head : this.nose(frame)
-      s += p.distanceTo(previous)
-      previous = p
+    const sigma = plasmaTrailPoint(age, distance, emission, this.coolingTime, this.shape, this.plasmaBrightness, rgb)
+    const area = Math.PI * sigma * sigma
+    // Widen the attached envelope, not the additional physical spreading of the wake.
+    const envelope = 1.2 * this.shape.bodyRadius
+    const radius = Math.min(sigma, envelope) * this.visualRadiusScale + Math.max(0, sigma - envelope)
+    tube.addRing(point.x, point.y, point.z, radius, rgb[0] / area, rgb[1] / area, rgb[2] / area)
+    return rgb[0] / area
+  }
+
+  buildTrail(tube, obj, refFrame, deltaT, now, planetRadius, plane = null) {
+    const exitTube = refFrame.curve?.exitTube
+    if (!exitTube && now.f.t <= 0) return false
+    const emissionAt = frame => {
+      if (exitTube && frame.f.curve.name !== 'freeFlightPositionCurve') {
+        // Only the enlarged mesh is in air. Sample the air at the mouth for the
+        // picture; the physical drag, fuel flow and trajectory remain in vacuum.
+        const density = this.planetSpec.airDensityAtAltitude(exitTube.getPointAt(1).length() - planetRadius)
+        return shockLayerEmission(frame.f.curve.tTos(frame.f.t), density)
+      }
       const air = this.airAt(frame, planetRadius)
-      const emission = shockLayerEmission(air.airSpeed, air.density)
-      const sigma = plasmaTrailPoint(age, s, emission, this.coolingTime, this.shape, this.plasmaBrightness, rgb)
-      const area = Math.PI * sigma * sigma
-      // At the tube's exit the trail starts: fade its last ring out so it does not end in a disc.
-      const end = (k === TRAIL_RINGS - 1 && span >= sinceExit) ? 0 : 1
-      const displayed = this.displayPoint(frame, p).addScaledVector(frame.modelForward,
-        -Math.min(s, this.noseToBase) * (this.visualLengthScale - 1))
-      // Enlarge the envelope around the displayed hull, but keep the wake's additional
-      // spreading in metres. Scaling that spreading too makes a kilometre-wide flare.
-      const envelope = 1.2 * this.shape.bodyRadius
-      const displayedSigma = Math.min(sigma, envelope) * this.visualRadiusScale + Math.max(0, sigma - envelope)
-      tube.addRing(displayed.x, displayed.y, displayed.z, displayedSigma,
-        end * rgb[0] / area, end * rgb[1] / area, end * rgb[2] / area)
-      peak = Math.max(peak, rgb[0] / area)
+      return shockLayerEmission(air.airSpeed, air.density)
+    }
+    const head = this.displayPoint(now, this.nose(now)), tail = this.displayPoint(now, now.position)
+    const headDistance = plane?.distanceToPoint(head), tailDistance = plane?.distanceToPoint(tail)
+    if (plane && headDistance <= 0) return false
+    const fraction = plane && tailDistance <= 0 ? headDistance / (headDistance - tailDistance) : 1
+    tube.begin(head)
+    const emission = emissionAt(now)
+    let peak = 0
+    for (let k = 0; k < HULL_RINGS; k++) {
+      const u = fraction * k / (HULL_RINGS - 1)
+      peak = Math.max(peak, this.addPlasmaRing(tube, head.clone().lerp(tail, u), 0, u * this.noseToBase, emission))
+    }
+    // Once the nozzle clears the mouth, leave a wake along the *displayed tail's*
+    // history. Its radius and cooling still use physical metres and seconds.
+    const history = exitTube ? Math.max(0, deltaT) : now.f.t
+    const span = Math.min(TRAIL_COOLING_TIMES * this.coolingTime, history)
+    let previous = now, previousTail = tail, previousDistance = tailDistance, length = this.noseToBase
+    for (let k = 1; fraction === 1 && span > 0 && k <= TRAIL_RINGS - HULL_RINGS; k++) {
+      const age = span * (k / (TRAIL_RINGS - HULL_RINGS)) ** 2
+      const frame = obj.frameAt(refFrame, deltaT - age)
+      const point = this.displayPoint(frame, frame.position)
+      const distance = plane?.distanceToPoint(point)
+      const clipped = plane && distance <= 0
+      if (clipped && previousDistance <= 0) break
+      const u = clipped ? previousDistance / (previousDistance - distance) : 1
+      length += previous.position.distanceTo(frame.position) * u
+      if (clipped) point.lerp(previousTail, 1 - u)
+      const end = clipped || (k === TRAIL_RINGS - HULL_RINGS && span === history)
+      peak = Math.max(peak, this.addPlasmaRing(tube, point, age, length, end ? 0 : emissionAt(frame)))
+      if (clipped) break
+      previous = frame; previousTail = point; previousDistance = distance
     }
     tube.end()
     if (peak < MIN_EMISSION) tube.visible = false
@@ -201,8 +240,10 @@ export class LaunchVehicleGlow {
 
   // The exhaust plume: rings straight back from the nozzle's exit (the model's tail), closer together
   // near the nozzle.
-  buildPlume(tube, now, planetRadius) {
+  buildPlume(tube, now, planetRadius, plane = null) {
     if (!this.engine) return false
+    const exit = this.displayPoint(now, now.position)
+    if (plane && plane.distanceToPoint(exit) <= 0) return false
     const air = this.airAt(now, planetRadius)
     const ambientPressure = this.planetSpec.airPressureAtAltitude?.(air.altitude) ?? 0
     const exhaustVelocity = THREE.MathUtils.lerp(this.vacuumExhaustVelocity, this.seaLevelExhaustVelocity, Math.min(1, ambientPressure / STANDARD_PRESSURE))
@@ -215,13 +256,14 @@ export class LaunchVehicleGlow {
       wakeRadius: 1.2 * this.shape.bodyRadius,
     }, this.exhaustBrightness)
     if (!plume) return false
-    const exit = this.displayPoint(now, now.position)
     const back = now.modelForward
+    const outward = plane?.normal.dot(back)
+    const length = outward > 0 ? Math.min(plume.length, plane.distanceToPoint(exit) / (outward * this.visualLengthScale)) : plume.length
     tube.begin(exit)
     const rgb = this.rgb
     let peak = 0
     for (let k = 0; k < PLUME_RINGS; k++) {
-      const x = plume.length * (k / (PLUME_RINGS - 1)) ** 1.6
+      const x = length * (k / (PLUME_RINGS - 1)) ** 1.6
       // The boundary of the plume is about 1.5 sigma out.
       const sigma = plume.radiusAt(x) / 1.5
       plume.lineEmissionAt(x, rgb)

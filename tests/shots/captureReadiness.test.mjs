@@ -76,6 +76,22 @@ test('new and hidden LOD proxies are reflected in the same frame before drawing'
   finally { pool.dispose(); geometry.dispose(); material.dispose() }
 })
 
+test('LOD pixel size includes its rendered parent scale', () => {
+  const { scene, camera, lod } = sceneWithLOD()
+  const parent = new THREE.Group()
+  parent.position.z = lod.position.z
+  lod.position.z = 0
+  scene.remove(lod)
+  parent.add(lod)
+  scene.add(parent)
+  scene.updateMatrixWorld(true)
+  camera.updateMatrixWorld(true)
+  const physical = lod.pixelsFor(camera)
+  parent.scale.setScalar(8)
+  scene.updateMatrixWorld(true)
+  assert.ok(Math.abs(lod.pixelsFor(camera) / physical - 8) < 1e-10)
+})
+
 test('quality changes cannot lower recording detail or supersampled terrain quality', () => {
   const bias = PixelLOD.lodBias
   const app = { shots: { recordingSize: { pixelRatio: 2 } }, planet: { lod: {}, setSeaLite: () => {} }, onResize: () => assert.fail('interactive resize') }

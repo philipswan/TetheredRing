@@ -393,7 +393,7 @@ function transitVehicleDollyShotWashington(guidParamWithUnits, nonGUIParams) {
   nonGUIParams['cameraUp'] = new THREE.Vector3(-0.5810279609523532, 0.7347880213825453, -0.3499901030376074)
 
   nonGUIParams['overrideClipPlanes'] = true
-  nonGUIParams['nearClip'] = 10
+  nonGUIParams['nearClip'] = 0.1
   nonGUIParams['farClip'] = 100000000
 
 }
@@ -465,7 +465,7 @@ function transitVehicleDollyShotAustralia(guidParamWithUnits, nonGUIParams) {
   nonGUIParams['cameraUp'] = new THREE.Vector3(0.6012689149188755, -0.2916173650948143, -0.7439321234678846)
 
   nonGUIParams['overrideClipPlanes'] = true
-  nonGUIParams['nearClip'] = 1
+  nonGUIParams['nearClip'] = 0.1
   nonGUIParams['farClip'] = 10000000
 
   // Adjust near clipping plane

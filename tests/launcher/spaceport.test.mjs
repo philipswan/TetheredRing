@@ -4,7 +4,7 @@ import { MovingVirtualObject, pathDuration, pathZoneIndex, curveFrameAtTime } fr
 import { StashingFacility } from '../../src/launcher/stashingFacility.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three'
+import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three'
 import { createParameterDefinitions } from '../../src/params/parameterDefinitions.js'
 import { ParameterStore } from '../../src/params/ParameterStore.js'
 import { SpaceportLauncher } from '../../src/presets/SpaceportLauncher.js'
@@ -30,6 +30,13 @@ test('Chimborazo launch reaches 300 km, uses a 110 km station with 5 km margins 
   const tubeTime = (lo + hi) / 2
   const atmosphere = spaceportAtmosphere(mission, ramp.planet, d, ramp.referenceRadius, tubeTime)
   assert.equal(d.launcherEvacuatedTubeExitAltitude.value, 14000)
+  assert.equal(d.showAdaptiveNuts.value, true)
+  assert.equal(d.numVirtualAdaptiveNuts.value, 1)
+  assert.equal(d.launcherVisualRadiusScale.value, 1000)
+  assert.equal(d.launchVehicleShowCrew.value, false)
+  assert.equal(d.adaptiveNutAutoSize.value, false)
+  assert.equal(d.adaptiveNutBodyLength.value, d.launchVehicleBodyLength.value + d.launchVehicleNoseconeLength.value)
+  assert.equal(d.adaptiveNutGrapplerLength.value, d.adaptiveNutBodyLength.value)
   assert.ok(atmosphere.consumed > 0 && atmosphere.consumed < d.launchVehiclePropellantMass.value)
   assert.ok(atmosphere.peakFlow > 0 && atmosphere.peakFlow < d.launchVehiclePropellantMassFlowRate.value)
   const air = atmosphere.at(tubeTime + 1)
@@ -117,6 +124,28 @@ test('render exaggeration preserves the physical centre and does not accumulate 
   assert.deepEqual(model.scale, physicalScale)
 })
 
+test('launch train components scale around a shared contact origin', () => {
+  const pivot = new Vector3(10, 20, 30), factors = {radius: 4, length: 9}
+  const model = (start, length) => {
+    const root = new Group()
+    root.position.copy(pivot)
+    const body = new Mesh(new BoxGeometry(2, length, 2), new MeshBasicMaterial())
+    body.position.y = start + length / 2
+    root.add(body)
+    return root
+  }
+  const nut = model(0, 12), sled = model(12, 18), vehicle = model(12, 30)
+  for (const component of [nut, sled, vehicle]) applyLauncherVisualScale(component, factors, pivot)
+  const bounds = component => new Box3().setFromObject(component)
+  near(bounds(nut).max.y, bounds(sled).min.y)
+  near(bounds(vehicle).min.y, bounds(sled).min.y)
+  near(bounds(nut).max.y, pivot.y + 12 * factors.length)
+  for (const component of [nut, sled, vehicle]) component.traverse(node => {
+    node.geometry?.dispose()
+    node.material?.dispose()
+  })
+})
+
 test('exaggerated storage stays inside its display enclosure without enlarging physical storage specs', () => {
   const geometry = new BoxGeometry(2, 20, 3), material = new MeshBasicMaterial(), factors = {radius: 10, length: 20}
   const makeFacility = scale => {
@@ -175,13 +204,15 @@ test('exhaust and plasma use exact telemetry and attach to the visually exaggera
   assert.deepEqual(glow.engine, physical.engine)
   const position = new Vector3(6392137, 0, 0), forward = new Vector3(0, 1, 0)
   const frame = {position, centre: position.clone().addScaledVector(forward, 15), modelForward: forward,
-    f: {point: position, t: 1, curve: {telemetryAtTime: () => new Vector3(6500, 800000, 180)}}}
+    orientation: new Quaternion(),
+    f: {point: position, t: 1, curve: {name: 'freeFlightPositionCurve',
+      telemetryAtTime: () => new Vector3(6500, 800000, 180)}}}
   const air = glow.airAt(frame, 6378137)
   near(air.airSpeed, 6500); near(air.massFlowRate, 180)
   const mesh = new Group(); mesh.position.copy(position)
   applyLauncherVisualScale(mesh, {radius: 2000, length: 900}, frame.centre)
   near(glow.displayPoint(frame, position).distanceTo(mesh.position), 0)
-  const tube = () => ({rings: [], visible: false, begin() {this.rings = []},
+  const tube = () => ({rings: [], visible: false, begin(origin) {this.origin = origin.clone(); this.rings = []},
     addRing(...ring) {this.rings.push(ring)}, end() {this.visible = true}})
   const shown = tube(), actual = tube()
   assert.equal(glow.buildPlume(shown, frame, 6378137), true)
@@ -197,6 +228,8 @@ test('exhaust and plasma use exact telemetry and attach to the visually exaggera
   assert.equal(glow.buildTrail(shown, obj, {}, 10, current, 6378137), true)
   assert.equal(physical.buildTrail(actual, obj, {}, 10, current, 6378137), true)
   near(shown.rings[0][3] / actual.rings[0][3], 2000)
+  const nose = current.position.clone().addScaledVector(current.modelForward, glow.noseToBase)
+  near(shown.origin.distanceTo(glow.displayPoint(current, nose)), 0)
   const envelope = 1.2 * glow.shape.bodyRadius
   const tail = shown.rings.at(-1)[3], physicalTail = actual.rings.at(-1)[3]
   assert.ok(physicalTail > envelope)

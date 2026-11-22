@@ -43,7 +43,14 @@ export default async function ({ page, screenshot }) {
       { firstSlot: v.state.slotNumber - 1, nSlots: v.state.nSlots })
     result.chartMatches = direct.points.every((point, i) =>
       ['time', 'total', 'x', 'y', 'z'].every(key => Math.abs(point[key] - v.forceChart.data.points[i][key]) < 1e-6))
-    for (const time of [0, v.launch.motion.horizontalTime / 2, v.launch.motion.brakingStartTime + 0.1, v.launch.endTime]) v.seek(time)
+    result.supported = []
+    result.visibleAttached = false
+    for (const time of [20, 60, 100, v.launch.motion.horizontalTime - 1]) {
+      v.seek(time)
+      result.supported.push(v.snapshot.engagedSlots)
+      result.visibleAttached ||= v.snapshots.some(sample => sample.pose.attached)
+    }
+    result.nonzeroChart = v.forceChart.data.points.some(point => point.total > 0)
     clearInterval(window.planTimer)
     cancelAnimationFrame(window.planFrame)
     return result
@@ -55,8 +62,12 @@ export default async function ({ page, screenshot }) {
   assert.ok(result.ticks > 10)
   assert.equal(result.visible, false)
   assert.ok(result.points > 500)
-  assert.ok(Number.isFinite(result.peak) && result.peak >= 0)
+  assert.ok(Number.isFinite(result.peak) && result.peak > 0)
+  assert.ok(result.supported.every(count => count > 0))
+  assert.equal(result.visibleAttached, true)
+  assert.equal(result.nonzeroChart, true)
   assert.equal(result.chartMatches, true)
+  await screenshot('scheduled-engaged')
   // Start the full 704-grappler build, then replace it while it is still running.
   await page.evaluate(() => {
     const v = window.grapplerEngineering

@@ -4,6 +4,22 @@ import { VirtualRingObject, posFrac, ringPoint } from './VirtualRingObject.js'
 
 const _tmp = new THREE.Object3D()
 
+export function prepareTransitVehicleMaterials(object) {
+  object.traverse(child => {
+    if (!child.isMesh) return
+    const materials = Array.isArray(child.material) ? child.material : [child.material]
+    for (const material of materials) {
+      if (material.name !== 'Glass - Heavy Color (Blue)') continue
+      material.transparent = true
+      material.opacity = 0.22
+      material.depthWrite = false
+      // Some exported window faces point into the cabin even on the outer pane.
+      material.side = THREE.DoubleSide
+      material.needsUpdate = true
+    }
+  })
+}
+
 export class virtualTransitVehicle extends VirtualRingObject {
   // The vehicle's position is this.p (fixed, within its lane's moving reference frame) plus the
   // frame's position. Lanes: 0/1 express (constant speed), 2/3 collector (stop at every transit stop).

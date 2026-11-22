@@ -60,10 +60,32 @@ export function lowSpeedGrips(plan) {
   for (let k = 0, n = 0; k <= K; k++) { n += change[k]; engagedByLattice[k] = n }
   const fewestFrom = new Int16Array(K + 2).fill(N)
   for (let k = K; k >= 0; k--) fewestFrom[k] = Math.min(engagedByLattice[k], fewestFrom[k + 1])
-  // The layers, built to an horizon that grows until the handover is found within it.
-  for (let horizon = Math.min(K, Math.round(10 / plan.grid)); ; horizon = Math.min(K, horizon * 2)) {
+  // Opportunities and landing eligibility do not change while chains are linked.
+  // Reuse each time step's candidates across layers and growing horizons. Keep
+  // slot/opportunity order so equal-length grips retain the original tie-break.
+  const candidateCache = new Map()
+  const candidatesAt = k => {
+    let candidates = candidateCache.get(k)
+    if (candidates === undefined) {
+      candidates = []
+      for (let i = 0; i < N; i++) {
+        if (!landable[i][k]) continue
+        for (const opportunity of opportunities[i]) {
+          if (opportunity.from <= k && opportunity.to > k) candidates.push({ i, opportunity })
+        }
+      }
+      candidateCache.set(k, candidates)
+    }
+    return candidates
+  }
+  // A zero final lattice count makes every suffix minimum zero, so a
+  // permanent handover is impossible. Build the retained chains once at full
+  // horizon rather than repeating the same failed search at shorter horizons.
+  const firstHorizon = fewestFrom[K] === 0 ? K : Math.min(K, Math.round(10 / plan.grid))
+  // Otherwise grow the horizon until a permanent handover is found within it.
+  for (let horizon = firstHorizon; ; horizon = Math.min(K, horizon * 2)) {
     plan.onProgress?.('Linking grips', 0.55)
-    const result = layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom, plan.onProgress)
+    const result = layersTo(horizon, candidatesAt, N, K, hop, fewestFrom, plan.onProgress)
     if (result) return joinTheLattice(plan, result, hop)
     if (horizon >= K) return { handover: K + 1, grips: Array.from({ length: N }, () => []), joins: new Array(N).fill(K + 1), guarantee: new Int16Array(K + 1) }
   }
@@ -90,24 +112,20 @@ function joinTheLattice(plan, result, hop) {
   return result
 }
 
-function layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom, onProgress) {
+function layersTo(horizon, candidatesAt, N, K, hop, fewestFrom, onProgress) {
   const busy = Array.from({ length: N }, () => [])
   const freeFor = (i, from, to) => busy[i].every(([a, b]) => to + hop < a || from - hop > b)
   // The grip that can start at grid step k lasting the longest: { i, flight, from, to } or null.
   const bestGrip = (k) => {
     let best = null
-    for (let i = 0; i < N; i++) {
-      if (!landable[i][k]) continue
-      for (const o of opportunities[i]) {
-        if (o.from > k || o.to <= k) continue
-        // (One grip per opportunity: a second, before or after one it already has on the flight, would
-        // have it let go of the flight only to take it again.)
-        if (busy[i].some(([a, b, flight]) => Math.abs(flight - o.flight) < 1e-9 && o.from <= a && b <= o.to)) continue
-        let to = o.to
-        for (const [a] of busy[i]) if (a - hop > k && a - hop - 1 < to) to = a - hop - 1
-        if (to <= k || !freeFor(i, k, to)) continue
-        if (!best || to > best.to || (to === best.to && i < best.i)) best = { i, flight: o.flight, from: k, to }
-      }
+    for (const { i, opportunity: o } of candidatesAt(k)) {
+      // (One grip per opportunity: a second, before or after one it already has on the flight, would
+      // have it let go of the flight only to take it again.)
+      if (busy[i].some(([a, b, flight]) => Math.abs(flight - o.flight) < 1e-9 && o.from <= a && b <= o.to)) continue
+      let to = o.to
+      for (const [a] of busy[i]) if (a - hop > k && a - hop - 1 < to) to = a - hop - 1
+      if (to <= k || !freeFor(i, k, to)) continue
+      if (!best || to > best.to || (to === best.to && i < best.i)) best = { i, flight: o.flight, from: k, to }
     }
     return best
   }
@@ -142,7 +160,22 @@ function layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom, onPro
     for (let j = k - hop; j <= k; j++) guarantee = Math.min(guarantee, engaged[j])
     if (guarantee > 0 && fewestFrom[k] >= guarantee) { handover = k; handed = guarantee; break }
   }
-  if (handover < 0) return null
+  if (handover < 0) {
+    if (horizon < K) return null
+    // A launch can lose lattice support again during braking or screw exit.
+    // No permanent handover then exists, but the low-speed chains are still
+    // valid: retain them through their natural ends instead of parking everyone.
+    const grips = Array.from({ length: N }, () => [])
+    for (const chain of chains) for (const grip of chain) grips[grip.i].push(grip)
+    grips.forEach(list => list.sort((a, b) => a.from - b.from))
+    const guarantee = new Int16Array(K + 1)
+    for (let k = hop; k <= K; k++) {
+      let minimum = Infinity
+      for (let j = k - hop; j <= k; j++) minimum = Math.min(minimum, engaged[j])
+      guarantee[k] = minimum
+    }
+    return { handover: K + 1, grips, joins: new Array(N).fill(K + 1), guarantee }
+  }
   const until = handover + 2 * hop
   const grips = Array.from({ length: N }, () => [])
   for (const chain of chains) for (const g of chain) if (g.from < until) grips[g.i].push(g)

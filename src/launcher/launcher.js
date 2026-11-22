@@ -1,5 +1,5 @@
 import { attachSpaceportContinuation } from './SpaceportRendezvous.js'
-import { launcherVisualScales, resetLauncherVisualScale, applyLauncherVisualScale } from './launcherVisuals.js'
+import { launcherVisualScales, launchTrainVisualPivot, resetLauncherVisualScale, applyLauncherVisualScale, visuallyScaleLauncherPoint } from './launcherVisuals.js'
 import { StashingFacility, dailyStashingCapacity, aboveGroundStashingStation, STASH_WAIT, STASH_TRANSFER } from './stashingFacility.js'
 import { launchSledLayout } from './LaunchSledGeometry.js'
 import { launchQueueInfrastructure, launchQueueLayout } from './launchQueue.js'
@@ -219,6 +219,7 @@ export class launcher {
         this.polyCurveForrf2 = makePath("launchSledPath", [this.feederRailCurve, this.massDriver1Curve, this.massDriver2Curve, rampCurve(1), this.launchSledBrakingCurve])
         this.polyCurveForrf3 = makePath("launchVehicleInTubePath", [this.feederRailCurve, this.massDriver1Curve, this.massDriver2Curve, rampCurve(1), tubeCurve])
         this.polyCurveForrf4 = makePath("launchVehiclePath", [this.feederRailCurve, this.massDriver1Curve, this.massDriver2Curve, rampCurve(1), tubeCurve, this.freeFlightPositionCurve])
+        this.polyCurveForrf4.exitTube = tubeCurve
 
         attachSpaceportContinuation(this)
 
@@ -353,6 +354,9 @@ export class launcher {
     for (const Class of [virtualLaunchVehicle, virtualLaunchSled, virtualAdaptiveNut]) {
       Class.visualScale = launcherVisualScales(dParamWithUnits)
     }
+    const vehicle = virtualLaunchVehicle
+    virtualAdaptiveNut.vehicleCentreOffset = virtualLaunchSled.vehicleCentreOffset = new THREE.Vector3(
+      vehicle.sidewaysOffset, vehicle.forwardsOffset + vehicle.hullCentre * vehicle.forwardScale, vehicle.upwardsOffset)
     this.updateCadence(dParamWithUnits, planetSpec)
     this.updateLaunchStride()
   }
@@ -904,7 +908,10 @@ export class launcher {
     object.launchIndex = launchIndex
     object.timeLaunched = launchIndex * objectClass.tInc
     const frame = object.frameAt(refFrame, deltaT)
-    return { position: frame.centre, forward: frame.forward, upward: frame.upward, rightward: frame.rightward }
+    const position = objectClass.visualScale
+      ? visuallyScaleLauncherPoint(frame.centre, launchTrainVisualPivot(frame, objectClass.vehicleCentreOffset), frame.orientation, objectClass.visualScale)
+      : frame.centre
+    return { position, forward: frame.forward, upward: frame.upward, rightward: frame.rightward }
   }
 
   // Launch indices of `className` objects in flight at simTime (only every launchStride-th launch is shown).

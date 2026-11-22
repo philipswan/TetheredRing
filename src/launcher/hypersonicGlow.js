@@ -77,7 +77,7 @@ export const HYDROLOX_GAMMA = 1.2
 const PLUME_CORE = [0.55, 0.62, 1.0]
 const PLUME_DISK = [1.0, 0.9, 0.82]
 const PLUME_LINE_EMISSION = 0.8   // display units x m at the reference mass flow rate
-const PLUME_MAX_LENGTH = 400      // m: how far behind the nozzle the plume is drawn, at most
+export const PLUME_MAX_LENGTH = 400      // m: how far behind the nozzle the plume is drawn, at most
 
 // Prandtl-Meyer function (rad): the angle a supersonic flow turns through expanding from Mach 1 to M.
 export function prandtlMeyer(M, gamma = HYDROLOX_GAMMA) {

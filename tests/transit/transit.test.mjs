@@ -1,10 +1,63 @@
-// Unit tests for the transit system's pure motion models. Run with: node --test tests/transit/
+// Unit tests for transit motion and vehicle rendering.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
 import { TrapezoidalMove, elevatorPositionCalculator, vehicleReferenceFrameTrackPositionCalculator } from '../../src/transit/transitCalculators.js'
 import { AnimationChannel } from '../../src/transit/AnimationChannel.js'
 import { transitStopLayout, forEachInWindow, seededRandom } from '../../src/transit/VirtualRingObject.js'
+import { prepareTransitVehicleMaterials } from '../../src/transit/TransitVehicle.js'
+import { applyPreset } from '../../src/presets/presets.js'
+import { createParameterDefinitions } from '../../src/params/parameterDefinitions.js'
+
+test('transit FBX glazing is translucent without hiding the cabin or changing solid materials', () => {
+  const bytes = readFileSync(new URL('../../models/TransitCar.fbx', import.meta.url))
+  const model = new FBXLoader().parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
+  const solids = new Map()
+  const glass = new Set()
+  model.traverse(child => {
+    if (!child.isMesh) return
+    for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
+      if (material.name === 'Glass - Heavy Color (Blue)') glass.add(material)
+      else solids.set(material, material.toJSON())
+    }
+  })
+  assert.ok(glass.size > 0, 'the production model must contain glazing')
+  prepareTransitVehicleMaterials(model)
+  for (const material of glass) {
+    assert.equal(material.transparent, true)
+    assert.ok(material.opacity > 0 && material.opacity < 1)
+    assert.equal(material.depthWrite, false)
+    assert.equal(material.depthTest, true)
+    assert.equal(material.side, THREE.DoubleSide)
+  }
+  for (const [material, before] of solids) assert.deepEqual(material.toJSON(), before)
+  model.updateMatrixWorld(true)
+  for (const [origin, direction] of [
+    [[0.2, -4, -8.3], [0, 1, 0]],
+    [[0.2, 0, -8.3], [0, -1, 0]],
+  ]) {
+    const ray = new THREE.Raycaster(new THREE.Vector3(...origin), new THREE.Vector3(...direction))
+    const hits = ray.intersectObject(model).filter(hit => glass.has(hit.object.material))
+    assert.ok(hits.length > 0, 'window faces must be visible from outside and inside')
+  }
+  const clone = model.clone()
+  clone.traverse(child => {
+    if (child.isMesh && glass.has(child.material)) assert.equal(child.material.depthWrite, false)
+  })
+})
+
+test('transit dolly presets retain cabin surfaces half a metre from the camera', () => {
+  for (const id of ['transitVehicleDollyShotAustralia', 'transitVehicleDollyShotWashington']) {
+    const options = {}
+    applyPreset(id, createParameterDefinitions(), options)
+    assert.equal(options.overrideClipPlanes, true)
+    const camera = new THREE.PerspectiveCamera(60, 1, options.nearClip, options.farClip)
+    const projected = new THREE.Vector3(0, 0, -0.5).project(camera)
+    assert.ok(projected.z >= -1 && projected.z <= 1, `${id} must not clip nearby cabin surfaces`)
+  }
+})
 
 const p = (value) => ({ value })
 function params(overrides = {}) {

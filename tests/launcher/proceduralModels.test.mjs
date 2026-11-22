@@ -11,6 +11,9 @@ import { createParameterDefinitions } from '../../src/params/parameterDefinition
 import { createLaunchVehicleGeometry, launchVehicleModel, launchVehicleNozzleDimensions } from '../../src/launcher/LaunchVehicle.js'
 import { createLaunchSledGeometry, launchSledLayout } from '../../src/launcher/LaunchSledGeometry.js'
 import { launchSledModel, launchSledFrontReach, virtualLaunchSled } from '../../src/launcher/LaunchSled.js'
+import { massDriverRailModel, virtualMassDriverRail } from '../../src/launcher/MassDriverRail.js'
+import { LineSuperCurve3 } from '../../src/curves/SuperCurves.js'
+import { applyLauncherVisualScale, launchTrainVisualPivot } from '../../src/launcher/launcherVisuals.js'
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} != ${b}`)
 const params = values => {
@@ -194,6 +197,47 @@ test('sled top follows the hull and capture lips clear both rail and pedestal', 
     }
   }
   near(params({}).launcherMassDriverRailWidth.value,1.5)
+})
+
+test('display scaling preserves hull-to-saddle and pocket-to-rail clearances on a tilted track', () => {
+  const start = new Vector3(1e6, -2e6, 6e6)
+  const track = new LineSuperCurve3(start, start.clone().add(new Vector3(30000, 80000, 40000)), start.clone().normalize())
+  track.name = 'rail'
+  const ref = {curve: track}, origin = track.getPointAt(0.5), orientation = track.getQuaternionAt(0.5)
+  const up = track.getNormalAt(0.5), down = up.clone().negate()
+  const hit = (model, p, dir) => {
+    const [result] = new Raycaster(p, dir).intersectObject(model, true)
+    assert.ok(result, `Missed ${model.name}`)
+    return result.point
+  }
+  for (const factors of [{radius: 1, length: 1}, {radius: 1000, length: 900}]) {
+    const d = new ParameterStore(params({launcherVisualRadiusScale: factors.radius, numVirtualMassDriverRails: 1,
+      launchVehicleSidewaysOffset: 0.15, adaptiveNutAutoSize: false})).derived
+    const layout = launchSledLayout(d), vehiclePool = [], sledPool = []
+    new launchSledModel(d, new Scene(), sledPool)
+    new launchVehicleModel(d, new Scene(), vehiclePool)
+    const [sled] = sledPool, [vehicle] = vehiclePool
+    const tail = new Vector3(d.launchVehicleSidewaysOffset.value, d.launchVehicleForwardsOffset.value, d.launchVehicleUpwardsOffset.value)
+    const centre = tail.clone(); centre.y += (d.launchVehicleBodyLength.value + d.launchVehicleNoseconeLength.value) / 2
+    sled.position.copy(origin); sled.quaternion.copy(orientation)
+    sled.children[0].position.set(d.launchSledSidewaysOffset.value, layout.aft, d.launchSledUpwardsOffset.value)
+    vehicle.position.copy(tail).applyQuaternion(orientation).add(origin); vehicle.quaternion.copy(orientation)
+    applyLauncherVisualScale(sled, factors, launchTrainVisualPivot({f: {point: origin}, orientation}, centre))
+    applyLauncherVisualScale(vehicle, factors, centre.applyQuaternion(orientation).add(origin))
+    const factory = new massDriverRailModel(d), rail = factory.createModel(track, 0)
+    new virtualMassDriverRail(0.5, 0).placeAndOrientModel(rail, ref)
+    for (const model of [vehicle, sled, rail]) model.updateMatrixWorld()
+    const axis = vehicle.localToWorld(new Vector3(0, d.launchVehicleBodyLength.value / 2, 0))
+    const saddle = hit(sled, axis, down)
+    near(hit(vehicle, saddle, up).distanceTo(saddle) / factors.radius, layout.clearance)
+    const railTop = hit(rail, axis, down)
+    near(hit(sled, railTop, up).distanceTo(railTop) / factors.radius, layout.clearance)
+    rail.geometry.computeBoundingBox()
+    const specs = {}
+    factory.genSpecs(d, specs)
+    near(specs.massDriverRailCrosssectionalArea.value, d.launcherMassDriverRailWidth.value * d.launcherMassDriverRailHeight.value)
+    near((rail.geometry.boundingBox.max.y - rail.geometry.boundingBox.min.y) / track.getLength(), 1)
+  }
 })
 
 

@@ -14,6 +14,8 @@
 
 #define BOUND_SIGMAS 2.4   // as GlowTube.js
 
+uniform vec4 glowClipPlane;   // outside the EET: dot(normal, viewPosition) + w >= 0
+
 varying vec3 vViewPosition;
 varying vec3 vAxisPoint;
 varying vec3 vAxisDir;
@@ -72,6 +74,11 @@ void main() {
   } else if (-pointAlong < -vAxial.x || -pointAlong > vAxial.y) {
     discard;
   }
+  // A tilted shock ring can straddle the mouth even when its centre is outside.
+  float outward = dot(ray, glowClipPlane.xyz);
+  if (outward > 1e-7) ta = max(ta, -glowClipPlane.w / outward);
+  else if (outward < -1e-7) tb = min(tb, -glowClipPlane.w / outward);
+  else if (glowClipPlane.w < 0.0) discard;
   if (tb <= ta) discard;
   float k = max(sinAlpha, 1e-4) / s;
   float gauss = exp(-d02 / (s * s)) * 0.88622693 / k * (glowErf(k * (tb - tc)) - glowErf(k * (ta - tc)));

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 const _cameraPosition = new THREE.Vector3()
 const _objectPosition = new THREE.Vector3()
+const _worldScale = new THREE.Vector3()
 
 // Level of detail chosen by on-screen size (pixels) rather than by distance, so a narrow-FOV close-up
 // gets full detail and the same object seen from far away does not. three.js calls update(camera)
@@ -146,10 +147,12 @@ export class PixelLOD extends THREE.LOD {
   pixelsFor(camera) {
     _cameraPosition.setFromMatrixPosition(camera.matrixWorld)
     _objectPosition.setFromMatrixPosition(this.matrixWorld)
-    const distance = Math.max(1e-3, _cameraPosition.distanceTo(_objectPosition) - this.extent)
+    this.getWorldScale(_worldScale)
+    const renderedScale = Math.max(_worldScale.x, _worldScale.y, _worldScale.z)
+    const distance = Math.max(1e-3, _cameraPosition.distanceTo(_objectPosition) - this.extent * renderedScale)
     // projectionMatrix[5] = 1 / tan(fovY / 2); half the viewport spans that.
     const pixelsPerRadian = camera.projectionMatrix.elements[5] * PixelLOD.viewportHeight / 2
-    return this.size / distance * pixelsPerRadian / PixelLOD.lodBias
+    return this.size * renderedScale / distance * pixelsPerRadian / PixelLOD.lodBias
   }
 
   update(camera) {

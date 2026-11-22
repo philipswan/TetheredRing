@@ -16,16 +16,18 @@ export function SpaceportLauncher(params, scene) {
     spaceportCaptureAcceleration: 5,
     launchVehicleCoefficientOfDrag: 0.035, launchVehiclePropellantMassFlowRate: 514.49,
     launchVehiclePropellantMass: 3000, launchVehicleAdaptiveThrust: false,
+    launchVehicleShowCrew: false, numVirtualHumanFigures: 0,
     launcherCoastTime: 1200, launcherSlowDownPassageOfTime: 1,
     launcherStartDelayInSeconds: 0,
-    launcherVisualRadiusScale: 2000, launcherVisualLengthScale: 900,
+    launcherVisualRadiusScale: 1000, launcherVisualLengthScale: 900,
     launchVehicleScaleFactor: 1, launchSledScaleFactor: 1, adaptiveNutScaleFactor: 1,
+    adaptiveNutAutoSize: false,
     launchSystemRightwardScaleFactor: 1, launchSystemForwardScaleFactor: 1,
     launchSystemUpwardScaleFactor: 1, exagerateNonElevatedTubeFactor: 1,
     launcherStagedLaunches: 1, launcherPrepopulatedLaunches: 0,
-    numVirtualLaunchVehicles: 1, numVirtualLaunchSleds: 1, numVirtualAdaptiveNuts: 0,
+    numVirtualLaunchVehicles: 1, numVirtualLaunchSleds: 1, numVirtualAdaptiveNuts: 1,
     numLaunchesPerDay: 4, launchVehicleSpacingInSeconds: 1200,
-    showLaunchVehicles: true, showLaunchSleds: true, showAdaptiveNuts: false,
+    showLaunchVehicles: true, showLaunchSleds: true, showAdaptiveNuts: true,
     showLaunchTrajectory: true, showMassDriverTube: true,
     showMassDriverAccelerationScrews: false, showMassDriverDecelerationScrews: false, showMassDriverBrackets: false,
     showMassDriverRail: false, showLauncherOceanTerminal: false,
@@ -41,6 +43,9 @@ export function SpaceportLauncher(params, scene) {
     if (!params[key]) throw new Error(`Unknown spaceport preset parameter: ${key}`)
     params[key].value = value
   }
+  const vehicleLength = params.launchVehicleBodyLength.value + params.launchVehicleNoseconeLength.value
+  params.adaptiveNutBodyLength.value = vehicleLength
+  params.adaptiveNutGrapplerLength.value = vehicleLength
   const sizing = solveSpaceportSizing(params)
   params.launcherMassDriverExitVelocity.value = sizing.entrySpeed
   params.launchVehicleRampUpwardAcceleration.value = sizing.upwardAcceleration

@@ -129,6 +129,12 @@ Rings, tubes, rails, screws and vehicles are spread along curves tens of thousan
 
 The object tracker walks `system.refFrames[i].wedges[j][className]` to find trackable objects, so vehicles and elevator cars must stay discoverable there. Each provides `getFuturePosition(refFrame, dt)` (and `getFutureFrame` for orientation).
 
+### Transit vehicle interior/exterior checks
+
+Use `?preset=transitVehicleDollyShotAustralia` (or the **Transit vehicle dolly shot (Australia)** dropdown entry). Press **3** to track the nearest transit vehicle, **Space** to pause, then orbit and zoom through its windows and doors. **Z** / **X** toggle slow zoom in / out. Repeat from both sides and at shallow viewing angles; disable `showTransitTube` in the GUI to distinguish the vehicle's glazing from the surrounding translucent tube.
+
+Both transit dolly presets use a 0.1 m near plane so nearby cabin surfaces are not clipped metres ahead of the camera. The production `models/TransitCar.fbx` uses solid-colour Phong materials, not image textures. Its glazing imports as opaque, and some outer window faces point into the cabin, disappearing from outside. `prepareTransitVehicleMaterials` restores translucent, double-sided blue glazing before the model pool clones it, disabling glass depth writes but retaining depth testing. Solid body and trim materials are unchanged. This is conventional alpha-blended glazing, not refractive glass; overlapping translucent surfaces can still exhibit sorting artefacts.
+
 ## Level of detail and performance
 
 Detail is chosen from projected size in drawing-buffer pixels, not distance:
