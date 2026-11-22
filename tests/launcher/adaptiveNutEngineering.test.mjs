@@ -17,6 +17,28 @@ test('magnetic sizing returns all contact dimensions and responds to force and f
   near(adaptiveNutEngineering(p,{},1e6).grapplerPadContactLength,sizing.grapplerPadContactLength/4)
   assert.equal(specs.grapplerPadContactLength.units,'m')
 })
+test('mass per meter uses the effective body length for manual and automatic sizing', () => {
+  const p = createParameterDefinitions()
+  p.adaptiveNutAutoSize.value = false
+  p.launcherAdaptiveNutMass.value = 9000
+  p.adaptiveNutBodyLength.value = 20
+  const store = new ParameterStore(p), specs = {}
+  const report = () => adaptiveNutEngineering(store.derived,specs,1e6)
+  near(report().adaptiveNutMassPerMeter,450)
+  assert.deepEqual(specs.adaptiveNutMassPerMeter,{value:450,units:'kg/m'})
+  p.adaptiveNutBodyLength.value = 40
+  store.derive()
+  near(report().adaptiveNutMassPerMeter,225)
+  p.launcherAdaptiveNutMass.value = 0
+  store.derive()
+  near(report().adaptiveNutMassPerMeter,0)
+  p.launcherAdaptiveNutMass.value = 9000
+  p.adaptiveNutAutoSize.value = true
+  store.derive()
+  const length = store.derived.adaptiveNutBodyLength.value
+  assert.notEqual(length,p.adaptiveNutBodyLength.value)
+  near(report().adaptiveNutMassPerMeter,9000/length)
+})
 test('automatic contact sizing moves vehicle and sled together and preserves grappler density', () => {
   const p = createParameterDefinitions(), store = new ParameterStore(p), d = store.derived
   const sizing = adaptiveNutContactSizing(d)

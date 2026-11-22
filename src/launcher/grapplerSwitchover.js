@@ -20,7 +20,11 @@ export const PROFILE = {
 }
 
 const smoothstep = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x) }
-export const smootherstep = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * x * (x * (6 * x - 15) + 10) }
+export const smootherstep = (x) => {
+  x = Math.min(1, Math.max(0, x))
+  // Roundoff near one must not put a face blend outside its physical [0, 1] range.
+  return Math.min(1, Math.max(0, x * x * x * (x * (6 * x - 15) + 10)))
+}
 // Position while a speed eases from 1 to 0 over unit time: the integral of 1 - smoothstep.
 const easeOut = (x) => { x = Math.min(1, Math.max(0, x)); return x - x * x * x + x * x * x * x / 2 }
 const ramp = ([from, to], p) => smoothstep((p - from) / (to - from))

@@ -35,6 +35,7 @@ export function lowSpeedGrips(plan) {
   const open = Array.from({ length: N }, () => new Map())
   const landable = Array.from({ length: N }, () => new Uint8Array(K + 1))
   for (let k = 0; k <= K + 1; k++) {
+    if (k % 30 === 0) plan.onProgress?.('Finding grips', k / (K + 1) * 0.35)
     const samples = k <= K ? plan.samplesAt(k * plan.grid) : null
     for (let i = 0; i < N; i++) {
       const here = new Set()
@@ -51,14 +52,18 @@ export function lowSpeedGrips(plan) {
   // The lattice's fewest engaged from each grid step to the end of the run (from each grappler's stretches
   // gripping by the lattice).
   const change = new Int32Array(K + 2)
-  for (let i = 0; i < N; i++) for (const [from, to] of plan.latticeHolds(i)) { change[Math.max(0, from)]++; change[Math.min(K + 1, to + 1)]-- }
+  for (let i = 0; i < N; i++) {
+    plan.onProgress?.('Planning lattice', 0.35 + 0.2 * i / N)
+    for (const [from, to] of plan.latticeHolds(i)) { change[Math.max(0, from)]++; change[Math.min(K + 1, to + 1)]-- }
+  }
   const engagedByLattice = new Int16Array(K + 1)
   for (let k = 0, n = 0; k <= K; k++) { n += change[k]; engagedByLattice[k] = n }
   const fewestFrom = new Int16Array(K + 2).fill(N)
   for (let k = K; k >= 0; k--) fewestFrom[k] = Math.min(engagedByLattice[k], fewestFrom[k + 1])
   // The layers, built to an horizon that grows until the handover is found within it.
   for (let horizon = Math.min(K, Math.round(10 / plan.grid)); ; horizon = Math.min(K, horizon * 2)) {
-    const result = layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom)
+    plan.onProgress?.('Linking grips', 0.55)
+    const result = layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom, plan.onProgress)
     if (result) return joinTheLattice(plan, result, hop)
     if (horizon >= K) return { handover: K + 1, grips: Array.from({ length: N }, () => []), joins: new Array(N).fill(K + 1), guarantee: new Int16Array(K + 1) }
   }
@@ -85,7 +90,7 @@ function joinTheLattice(plan, result, hop) {
   return result
 }
 
-function layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom) {
+function layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom, onProgress) {
   const busy = Array.from({ length: N }, () => [])
   const freeFor = (i, from, to) => busy[i].every(([a, b]) => to + hop < a || from - hop > b)
   // The grip that can start at grid step k lasting the longest: { i, flight, from, to } or null.
@@ -109,6 +114,7 @@ function layersTo(horizon, opportunities, landable, N, K, hop, fewestFrom) {
   const engaged = new Int16Array(K + 1)
   const chains = []
   for (let layer = 0; layer < N; layer++) {
+    onProgress?.(`Linking grips (${layer + 1} / ${N})`, 0.55 + 0.05 * layer / N)
     const chain = []
     for (let k = 0; k < horizon;) {
       let grip = bestGrip(k)

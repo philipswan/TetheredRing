@@ -97,20 +97,32 @@ export class ShotSidebar {
     this.state = { collapsed: false, sections: {}, ...readStore() }
     this.syncs = []
     this.build()
-    this.shots.subscribe((kind) => this.onChange(kind))
-    this.shots.queue.subscribe((kind) => this.onQueueChange(kind))
-    app.renderer.domElement.addEventListener('pointerdown', () => {
+    this.unsubscribe = this.shots.subscribe((kind) => this.onChange(kind))
+    this.unsubscribeQueue = this.shots.queue.subscribe((kind) => this.onQueueChange(kind))
+    this.onCanvasPointerDown = () => {
       if (this.shots.drivesCamera && this.shots.mode === 'idle') this.shots.setStatus('This is the shot camera\'s view. Switch to the free view (B) to move the camera.')
-    })
+    }
+    app.renderer.domElement.addEventListener('pointerdown', this.onCanvasPointerDown)
     this.onChange('shot')
     this.onChange('mode')
     this.onChange('status')
     this.rebuildQueue()
     const loop = () => {
       this.updateLive()
-      requestAnimationFrame(loop)
+      this.animationFrame = requestAnimationFrame(loop)
     }
-    requestAnimationFrame(loop)
+    this.animationFrame = requestAnimationFrame(loop)
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.animationFrame)
+    this.unsubscribe()
+    this.unsubscribeQueue()
+    this.app.renderer.domElement.removeEventListener('pointerdown', this.onCanvasPointerDown)
+    this.root.remove()
+    this.tab.remove()
+    this.settingsDialog.remove()
+    document.body.classList.remove('shot-sidebar-open')
   }
 
   get selectedKey() { return this.shots.keyframes[this.shots.selected] ?? null }

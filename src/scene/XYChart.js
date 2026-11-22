@@ -21,6 +21,9 @@ export class XYChart extends THREE.Group {
     this.maxX = 300
     this.limit = 450
     this.opacity = 0.82
+    this.title = 'LAUNCH TELEMETRY'
+    this.subtitle = null
+    this.emptyMessage = 'Choose curves in Controls → Chart.'
     this.curveInfo = []
     this.providers = new Map()
     this.extraStyles = new Map()
@@ -77,10 +80,10 @@ export class XYChart extends THREE.Group {
   }
 
   // Telemetry and scale labels use the same physical units throughout.
-  addCurve(name, units, points) {
+  addCurve(name, units, points, appearance = {}) {
     if (!chartSeries(name) && !this.extraStyles.has(name)) this.extraStyles.set(name, CHART_SERIES.length + this.extraStyles.size)
     const index = chartSeries(name)?.index ?? this.extraStyles.get(name)
-    const style = seriesStyle(index)
+    const style = { ...seriesStyle(index), ...appearance }
     const old = this.curveInfo.findIndex(c => c.name === name)
     const values = points.filter(p => Number.isFinite(p.x))
     const curve = { name, units, points: values, ...style, index, colorName: style.color,
@@ -142,8 +145,8 @@ export class XYChart extends THREE.Group {
       ctx.fillStyle = color; ctx.font = `${size}px system-ui, sans-serif`; ctx.textAlign = align
       ctx.fillText(label, x, y)
     }
-    text('LAUNCH TELEMETRY', 34, 25, '#f1f5fa', 13)
-    text(this.selection?.chartGroupByUnits.value ? 'Separate scales by unit · time since launch 0' : 'Separate scales per curve · time since launch 0', 18, 43, '#a2b2c4', 11)
+    text(this.title, 34, 25, '#f1f5fa', 13)
+    text(this.subtitle ?? (this.selection?.chartGroupByUnits.value ? 'Separate scales by unit · time since launch 0' : 'Separate scales per curve · time since launch 0'), 18, 43, '#a2b2c4', 11)
     const curves = this.selectedCurves()
     const groups = new Map()
     for (const curve of curves) {
@@ -153,7 +156,7 @@ export class XYChart extends THREE.Group {
     }
     const left = 76, right = w - 20, bottom = h - 68, top = 54
     const xAt = x => left + (x - this.minX) / (this.maxX - this.minX) * (right - left)
-    if (!curves.length) text('Choose curves in Controls → Chart.', w / 2, h / 2, '#c4d0de', 14, 'center')
+    if (!curves.length) text(this.emptyMessage, w / 2, h / 2, '#c4d0de', 14, 'center')
     const rowHeight = (bottom - top) / Math.max(1, groups.size)
     if (rowHeight < 45) text('Increase chart height or choose fewer curves', w - 18, h - 8, '#ffd69a', 10, 'right')
     let row = 0

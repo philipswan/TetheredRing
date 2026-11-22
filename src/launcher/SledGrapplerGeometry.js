@@ -9,6 +9,8 @@ import {
 
 import { CylindricalVector3 } from '../utils/tram.js'
 import { nonZero, threadTime, threadSpeed, screwFlightFrontAngle, screwContactSide } from './launcherPhysics.js'
+import { screwFlightProfile } from './screwFlightProfile.js'
+import { createProfiledPadGeometry, profilePadOffset } from './grapplerEngineeringProfile.js'
 
 // A pad that has not yet reached the threaded part of the screw (see launcherPhysics.threadStartDistance)
 // cannot engage. It is shaped and posed for the start of the thread instead: this returns how far to
@@ -43,7 +45,7 @@ class SledGrapplerPlacementInfo {
     launchSledGrapplerMaxRangeOfMotion = 0.5, // Full range of motion is (+/-) 0.5. By design, the grapplers can engage only a fraction of the full circumference of the screws. This value represents half of that fraction.
     launchSledGrapplerTopDeadCenterRotation = 0.5, // The rotation that we'll define as the top dead center
     minMaxArray = [0, 0],
-    threadStartDistance = -Infinity, motion = null, contactSide = screwContactSide(motion, distanceToSledAft), threadTaperRatio = 0.25) {
+    threadStartDistance = -Infinity, motion = null, contactSide = screwContactSide(motion, distanceToSledAft), threadTaperRatio = 0.25, flightMaterial = null) {
 
     this.shaftRadius = shaftRadius
     this.threadRadius = threadRadius
@@ -56,6 +58,8 @@ class SledGrapplerPlacementInfo {
     this.motion = motion
     this.contactSide = contactSide
     this.threadTaperRatio = threadTaperRatio
+    this.flightProfile = flightMaterial
+      ? screwFlightProfile(shaftRadius, threadRadius, threadThickness, threadTaperRatio, nonZero(revolutionsPerSecond, 1e-3), flightMaterial) : null
     this.initialVelocity = Math.max(1, initialVelocity)
     this.initialDistance = initialDistance
     this.distanceToSledAft = distanceToSledAft
@@ -230,6 +234,13 @@ class SledGrapplerPlacementInfo {
     const theta = precomputedPartOfAngle1 + frontAngle - this.contactSide * this.magnetThickness / 2 / r1 * Math.sin(averagePitchAngle)
     const y = gPlus + this.contactSide * this.magnetThickness / 2 * Math.cos(averagePitchAngle)
     this.offset = new CylindricalVector3(r1, theta, y)
+    if (this.flightProfile) {
+      const offset = profilePadOffset(this.flightProfile, {
+        radius: r1, centre: gPlus, phaseAt: () => precomputedPartOfAngle1,
+        speedAt: () => Math.abs(rateOfChangeInForwardDisplacement),
+      }, this.magnetThickness, this.revolutionsPerSecond, this.contactSide)
+      this.offset = new CylindricalVector3(offset.r, offset.phase, offset.y)
+    }
   }
 }
 
@@ -253,7 +264,7 @@ class SledGrapplerGeometry extends BufferGeometry {
     additionalRotation  = 0,
     grapplerDistance = 0,
     offset = new CylindricalVector3(0, 0, 0),
-    threadStartDistance = -Infinity, motion = null, contactSide = screwContactSide(motion, distanceToSledAft), threadTaperRatio = 0.25) {
+    threadStartDistance = -Infinity, motion = null, contactSide = screwContactSide(motion, distanceToSledAft), threadTaperRatio = 0.25, flightMaterial = null) {
 
     super();
 
@@ -262,6 +273,8 @@ class SledGrapplerGeometry extends BufferGeometry {
     acceleration = nonZero(acceleration, 1e-3)
     // A zero initial velocity means a zero thread pitch at the breech (and unbounded tessellation)
     initialVelocity = Math.max(1, initialVelocity)
+    const profile = flightMaterial
+      ? screwFlightProfile(shaftRadius, threadRadius, threadThickness, threadTaperRatio, revolutionsPerSecond, flightMaterial) : null
 
     this.type = 'SledGrapplerGeometry';
 
@@ -282,7 +295,7 @@ class SledGrapplerGeometry extends BufferGeometry {
       shaftToGrapplerPad: shaftToGrapplerPad,
       additionalRotation : additionalRotation,
       grapplerDistance : grapplerDistance,
-      contactSide, threadTaperRatio
+      contactSide, threadTaperRatio, flightMaterial
     };
 
     const numGrapplerSegments = 8 // Must be an even number
@@ -297,10 +310,18 @@ class SledGrapplerGeometry extends BufferGeometry {
     const uvs = []
     const indices = []
     const shaftRadiusPlus = shaftRadius + shaftToGrapplerPad
+    let profiledGeometry
 
     // create buffer data
 
     generateBufferData()
+    if (profiledGeometry) {
+      this.copy(profiledGeometry)
+      Object.assign(this.parameters, profiledGeometry.parameters)
+      profiledGeometry.dispose()
+      this.userData = {offset: new CylindricalVector3(), switchoverSignal: 0, threadPitch: 0}
+      return
+    }
 
     // build geometry
 
@@ -379,7 +400,18 @@ class SledGrapplerGeometry extends BufferGeometry {
         outerThreadPitch[i] = rateOfChangeInForwardDisplacement / rateOfChangeInRotationalDistance2
       }
 
-      generateGrapplerMagneticPad(gList, nearestThread, rotations, innerThreadPitch, outerThreadPitch, magnetThickness)
+      if (profile) {
+        const contact = {
+          root: shaftRadius, tip: threadRadius, inner: shaftRadiusPlus, radius: averageRadius,
+          centre: midwayGPlus, span: gList.at(-1) - gList[0],
+          phaseAt: g => 2 * Math.PI * (additionalRotation + revolutionsPerSecond *
+            threadTime(distanceToSledAft + g + shift, initialVelocity, initialDistance, acceleration, motion) + nearestThread[midRib] / threadStarts),
+          speedAt: g => Math.abs(threadSpeed(distanceToSledAft + g + shift, initialVelocity, initialDistance, acceleration, motion)),
+        }
+        profiledGeometry = createProfiledPadGeometry(profile, contact, magnetThickness, revolutionsPerSecond, contactSide,
+          {r: offset.r, y: offset.y, phase: offset.θ}).geometry
+      }
+      else generateGrapplerMagneticPad(gList, nearestThread, rotations, innerThreadPitch, outerThreadPitch, magnetThickness)
 
       SledGrapplerGeometry.alreadyPrinted = true
     }
@@ -567,6 +599,7 @@ class SledGrapplerGeometry extends BufferGeometry {
 export function blendGrapplerGeometry(rear, front, mix) {
   if (!Number.isFinite(mix) || mix < 0 || mix > 1) throw new Error('Invalid grappler face blend.')
   const geometry = rear.clone()
+  geometry.parameters = { ...rear.parameters }
   const position = geometry.getAttribute('position'), next = front.getAttribute('position')
   if (position.count !== next.count) { geometry.dispose(); throw new Error('Incompatible grappler face geometry.') }
   for (let i = 0; i < position.array.length; i++) position.array[i] += mix * (next.array[i] - position.array[i])

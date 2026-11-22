@@ -52,8 +52,8 @@ function isTypingTarget(target) {
   return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 }
 
-export function installKeyboardShortcuts(app, target = document) {
-  const byCode = new Map(KEY_BINDINGS.map(b => [`${b.shiftKey ? 'Shift+' : ''}${b.code}`, b]))
+export function installKeyboardShortcuts(app, target = document, bindings = KEY_BINDINGS) {
+  const byCode = new Map(bindings.map(b => [`${b.shiftKey ? 'Shift+' : ''}${b.code}`, b]))
   const onKeyDown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return
     const binding = (event.shiftKey ? byCode.get(`Shift+${event.code}`) : null) ?? byCode.get(event.code)

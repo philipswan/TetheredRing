@@ -91,7 +91,7 @@ export class GraphicsQuality {
       if (TIERS.includes(stored)) return stored
     }
     catch { /* unavailable */ }
-    return 'high'
+    return import.meta.env?.VITE_WEBSITE_PROFILE === 'true' ? 'balanced' : 'high'
   }
 
   rememberAutoTier() {

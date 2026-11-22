@@ -43,6 +43,7 @@ export function adaptiveNutEngineering(params, specs = {}, forwardForce) {
       maxTorqueOnEachScrew: [p('launcherMassDriverNumScrews') > 0
         ? forwardForce*lead/p('launcherMassDriverNumScrews') : required,'N*m'],
     }
+    values.adaptiveNutMassPerMeter = [p('launcherAdaptiveNutMass')/p('adaptiveNutBodyLength'),'kg/m']
     for (const [key,[value,units]] of Object.entries(values)) specs[key] = {value,units}
     return Object.fromEntries(Object.entries(values).map(([key,[value]]) => [key,value]))
   }
@@ -75,9 +76,10 @@ export function adaptiveNutEngineering(params, specs = {}, forwardForce) {
   const maxTorqueOnEachScrew = p('launcherMassDriverNumScrews') > 0
     ? basis.torque * demandScale / p('launcherMassDriverNumScrews') : forwardForce > 0 ? Infinity : 0
   const launcherGrapplerTotalNormalForce = basis.normalForce * demandScale
+  const adaptiveNutMassPerMeter = p('launcherAdaptiveNutMass')/p('adaptiveNutBodyLength')
   const result = {launcherScrewFlightAverageMagneticFluxDensity,launcherGrapplerAttractiveForcePerMeterSquared,
-    launcherGrapplerTotalContactArea,launcherGrapplerTotalContactFlights,grapplerPadContactWidth,grapplerPadContactLength}
-  const units = ['T','N/m^2','m^2','','m','m']
+    launcherGrapplerTotalContactArea,launcherGrapplerTotalContactFlights,grapplerPadContactWidth,grapplerPadContactLength,adaptiveNutMassPerMeter}
+  const units = ['T','N/m^2','m^2','','m','m','kg/m']
   Object.entries(result).forEach(([key,value],i) => { specs[key] = {value,units:units[i]} })
   const add = (key, value, units) => {
     result[key] = value

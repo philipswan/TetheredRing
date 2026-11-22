@@ -57,11 +57,13 @@ test('a rebuilt screw pool does not serve shared geometry built for the old thre
     initialDistance: thread.initialDistance, launcherMassDriverScrewRevolutionsPerSecond: thread.revolutionsPerSecond,
     threadLayout: { threadStartDistance: thread.threadStartDistance },
     shaftOuterRadius: 0.25, shaftInnerRadius: 0.2, threadRadius: 0.33, threadThickness: 0.05, threadTaperRatio: 0.5,
+    flightMaterial: { density: 7850, yieldStrength: 690e6, engineeringFactor: 1.5, padInnerRadius: 0.26 },
   })
   const segment = { baseDistanceAlongScrew: 400000, screwLength: length, threadStarts: 8, radialSegments: 12 }
   const level = { segmentsPerMeter: 1, samplesPerTurn: 12, maxSegments: 512 }
   const first = sharedScrewGeometry(segment, 2, level, true).geometry
   assert.equal(sharedScrewGeometry(segment, 2, level, true).geometry, first, 'cached')
+  assert.ok(first.parameters.profileRadii.length >= 2, 'shared geometry uses the centrifugal profile')
   assert.ok(Math.abs(tipRadius(first) - 0.33) < 0.005)
   let disposed = false
   first.addEventListener('dispose', () => { disposed = true })

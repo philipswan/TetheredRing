@@ -7,7 +7,7 @@ import { VirtualObject, markShared } from './VirtualObject.js'
 // finished loading are empty groups that are filled in when it arrives (they used to stay invisible
 // until their wedge was recycled).
 export class humanFigureModel extends THREE.Group {
-  constructor({ url = '/models/Low_Poly_Human_V2.fbx', scale = 1.75 } = {}) {
+  constructor({ url = `${import.meta.env?.BASE_URL ?? '/'}models/Low_Poly_Human_V2.fbx`, scale = 1.75 } = {}) {
     super()
     this.loadedFigure = null
     this.pendingModels = new Set()

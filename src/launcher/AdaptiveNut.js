@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { createAdaptiveNutBodyGeometry } from './AdaptiveNutGeometry.js'
 import { adaptiveNutBodyEnvelope, launchBodyColors } from './launchAssemblyLayout.js'
 import { SledGrapplerPlacementInfo, SledGrapplerGeometry, blendGrapplerGeometry } from './SledGrapplerGeometry.js'
+import { screwFlightMaterial } from './screwFlightProfile.js'
 import * as tram from '../utils/tram.js'
 import { quaternionFromFrame } from '../curves/SuperCurves.js'
 import { MovingVirtualObject, curveFrameAtTime, parameterSignature } from './VirtualObject.js'
@@ -11,6 +12,8 @@ import { grapplerPose, followingAngle, grapplerSequencingModes } from './grapple
 import { SubPixelFade, withSubPixelFade } from '../scene/SubPixelFade.js'
 import { GrapplerLatticePlan, effectivePhase } from './grapplerLattice.js'
 import { GrapplerFaceHandoffPlan, blendGrapplerPlacement } from './grapplerFaceHandoff.js'
+import { grapplerArmGeometry, grapplerArmAttachments } from './grapplerArmGeometry.js'
+import { grapplerPadMount } from './grapplerPadMount.js'
 
 const MODEL_FORWARD = new THREE.Vector3(0, 1, 0) // The direction that the model considers "forward"
 const MODEL_UPWARD = new THREE.Vector3(0, 0, 1)  // The direction that the model considers "upward"
@@ -20,11 +23,7 @@ const MODEL_UPWARD = new THREE.Vector3(0, 0, 1)  // The direction that the model
 // piston cylinders. All of it is drawn as one InstancedParts per nut; the pads are a second one.
 const GRAPPLER_ROWS = [0.5, 0] // midwayRotation for the top and bottom rows
 const SIDES = [-1, 1]          // leftRightSign
-const INNER_MIDDLE_OUTER = [
-  { sign1: -2, sign2: -2 },  // inner
-  { sign1: 0.5, sign2: -1 }, // middle
-  { sign1: 2, sign2: 2 },    // outer
-]
+const INNER_MIDDLE_OUTER = grapplerArmAttachments
 const HARDWARE_PARTS = ['pivot', 'post', 'strut', 'cylinder']
 // A grappler's angle (radians, from the middle of its travel, fixed to the nut, within [-pi, pi)) if
 // following the nearest flight, comes from followingAngle in grapplerPlacement.js.
@@ -140,10 +139,12 @@ const _hidden = new THREE.Matrix4().makeScale(0, 0, 0)
 // The slant of a pad shape's length (radians): from round the screw (its local x) towards along it (y),
 // from the centre of one end to the other's, within (-pi/2, pi/2]. A pad gripping a flight follows its
 // helix; parked, or hopping, it is turned back by this to line up with its actuators.
-function padSlant(geometry) {
+export function padSlant(geometry) {
   const pos = geometry.attributes.position
   let dx = 0, dy = 0
-  for (let k = 0; k < 4; k++) { dx += pos.getX(k + 4) - pos.getX(k); dy += pos.getY(k + 4) - pos.getY(k) }
+  const width = geometry.parameters?.ringWidth ?? 4
+  const next = geometry.parameters?.ringWidth ? 8 * width : 4
+  for (let k = 0; k < width; k++) { dx += pos.getX(k + next) - pos.getX(k); dy += pos.getY(k + next) - pos.getY(k) }
   let slant = Math.atan2(dy, dx)
   if (slant > Math.PI / 2) slant -= Math.PI
   if (slant <= -Math.PI / 2) slant += Math.PI
@@ -242,6 +243,7 @@ export class adaptiveNutModel {
       for (let i = 0; i < numGrapplers; i++) pads.padGeometryIds[i] = pads.addGeometry(templatePads[i].clone())
       for (let i = 0; i < numGrapplers; i++) pads.padGeometryIds[numGrapplers + i] = pads.addGeometry(mirrorGeometryX(templatePads[i]))
       pads.slants = templatePads.map(padSlant)
+      pads.mounts = templatePads.map(grapplerPadMount)
       pads.instanceIds = []
       for (let i = 0; i < numGrapplers; i++) {
         for (let row = 0; row < GRAPPLER_ROWS.length; row++) {
@@ -294,7 +296,7 @@ function makeGrapplerPlacementInfo(dParamWithUnits, layout, distanceToSledAft, g
     layout.startsAt, p('launcherMassDriverScrewRevolutionsPerSecond'), p('launchVehicleMassDriverForwardAcceleration'),
     p('launcherMassDriver1InitialVelocity'), p('adaptiveNutBodyLength') / 2, distanceToSledAft, grapplerLength, numGrapplers,
     p('adaptiveNutGrapplerMagnetThickness'), p('adaptiveNutBetweenGrapplerFactor'), p('adaptiveNutShaftToGrapplerPad'), additionalRotation,
-    p('adaptiveNutGrapplerMaxRangeOfMotion'), p('adaptiveNutGrapplerTopDeadCenterRotation'), virtualAdaptiveNut.minMaxArray, layout.threadStartDistance, layout.motion, tram.screwContactSide(layout.motion, distanceToSledAft), p('launcherMassDriverScrewThreadTaperRatio'))
+    p('adaptiveNutGrapplerMaxRangeOfMotion'), p('adaptiveNutGrapplerTopDeadCenterRotation'), virtualAdaptiveNut.minMaxArray, layout.threadStartDistance, layout.motion, tram.screwContactSide(layout.motion, distanceToSledAft), p('launcherMassDriverScrewThreadTaperRatio'), screwFlightMaterial(dParamWithUnits))
 }
 
 function makeGrapplerGeometry(dParamWithUnits, layout, distanceToSledAft, grapplerLength, numGrapplers, threadStarts, grapplerDistance, offset) {
@@ -304,7 +306,7 @@ function makeGrapplerGeometry(dParamWithUnits, layout, distanceToSledAft, grappl
     threadStarts, p('launcherMassDriverScrewRevolutionsPerSecond'), p('launchVehicleMassDriverForwardAcceleration'),
     p('launcherMassDriver1InitialVelocity'), p('adaptiveNutBodyLength') / 2, distanceToSledAft, grapplerLength, numGrapplers,
     p('adaptiveNutGrapplerMagnetThickness'), p('adaptiveNutBetweenGrapplerFactor'), p('adaptiveNutShaftToGrapplerPad'), 0, grapplerDistance, offset,
-    layout.threadStartDistance, layout.motion, tram.screwContactSide(layout.motion, distanceToSledAft), p('launcherMassDriverScrewThreadTaperRatio'))
+    layout.threadStartDistance, layout.motion, tram.screwContactSide(layout.motion, distanceToSledAft), p('launcherMassDriverScrewThreadTaperRatio'), screwFlightMaterial(dParamWithUnits))
 }
 
 // Grappler pad geometry is regenerated when the nut's speed has changed by this fraction since the
@@ -324,7 +326,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
   static signatureOf(dParamWithUnits) {
     return parameterSignature(dParamWithUnits,
       ['adaptiveNut', 'launchSledHeight', 'launchRailUpwardsOffset', 'launcherMassDriverRail', 'launcherMassDriverScrew', 'launchSystem', 'launchVehicleMassDriverForwardAcceleration', 'launcherMassDriver1InitialVelocity'],
-      ['CameraRange', 'RoughLength', 'NumBrackets', 'Bracket', 'Material', 'Density', 'Cost'])
+      ['CameraRange', 'RoughLength', 'NumBrackets', 'Bracket', 'Cost'])
   }
 
   static isTeardownRequired(dParamWithUnits) {
@@ -336,6 +338,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     const v = virtualAdaptiveNut
     const p = (name) => dParamWithUnits[name].value
     v.numObjects = p('showAdaptiveNuts') ? p('numVirtualAdaptiveNuts') : 0
+    v.armParams = dParamWithUnits
     v.tInc = p('launchVehicleSpacingInSeconds')
     v.launcherMassDriverLength = launcherMassDriverLength
     v.adaptiveNutBodyLength = p('adaptiveNutBodyLength')
@@ -352,6 +355,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     v.adaptiveNutNumGrapplers = Math.max(0, Math.round(p('adaptiveNutNumGrapplers')))
     v.magnetThickness = p('adaptiveNutGrapplerMagnetThickness')
     v.threadTaperRatio = p('launcherMassDriverScrewThreadTaperRatio')
+    v.flightMaterial = screwFlightMaterial(dParamWithUnits)
     v.betweenGrapplerFactor = p('adaptiveNutBetweenGrapplerFactor')
     v.shaftToGrapplerPad = p('adaptiveNutShaftToGrapplerPad')
     v.ballJointClearance = p('adaptiveNutGrapplerBallJointClearance')
@@ -404,7 +408,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
       v.launcherMassDriver1InitialVelocity, v.initialDistance, distance, v.adaptiveNutGrapplerLength, v.adaptiveNutNumGrapplers,
       v.magnetThickness, v.betweenGrapplerFactor, v.shaftToGrapplerPad, rotation,
       v.adaptiveNutGrapplerMaxRangeOfMotion, v.adaptiveNutGrapplerTopDeadCenterRotation, v.minMaxArray,
-      v.threadLayout.threadStartDistance, v.motion, side, v.threadTaperRatio)
+      v.threadLayout.threadStartDistance, v.motion, side, v.threadTaperRatio, v.flightMaterial)
   }
 
   static facePlan(launchTurn) {
@@ -630,7 +634,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
             shaftOuterRadius, threadRadius, threadThickness, grapplerThreadStarts[i], screwRevolutionsPerSecond,
             acceleration, initialVelocity, initialDistance, keyDistance, grapplerLength, numGrapplers,
             v.magnetThickness, v.betweenGrapplerFactor, v.shaftToGrapplerPad, 0, grapplerDistance, info.offset,
-            layout.threadStartDistance, layout.motion, side, v.threadTaperRatio)
+            layout.threadStartDistance, layout.motion, side, v.threadTaperRatio, v.flightMaterial)
         }
         let geometry
         if (mix === 0) geometry = build(geometryRear, -1)
@@ -644,6 +648,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
         // setGeometryAt takes its own copy.
         g.pads.setGeometryAt(g.pads.padGeometryIds[i], geometry)
         g.pads.slants[i] = padSlant(geometry)
+        g.pads.mounts[i] = grapplerPadMount(geometry)
         g.pads.setGeometryAt(g.pads.padGeometryIds[g.numGrapplers + i], mirrored)
         geometry.dispose()
         mirrored.dispose()
@@ -690,10 +695,6 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
           leftRightSign*(grapplersSidewaysOffset + r * sinThetaOffset),
           yOffset,
           grapplerUpwardsOffset + r * cosThetaOffset)
-        const anchorPoint = (target, leftRightSign, innerMiddleOuterSign2) => target.set(
-          leftRightSign*adaptiveNutWidthDiv2,
-          offset.y,
-          upwardsOffsetToAnchors + topBottomOffset*intraAnchorUpwardsSeparation + topBottomOffset*innerMiddleOuterSign2*interAnchorUpwardsSeparation)
 
         for (const leftRightSign of SIDES) {
           // Pad
@@ -709,8 +710,11 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
             g.pads.setColorAt(padId, pose.attached ? _engagedColor : _disengagedColor)
           }
           // Ball joints, posts, piston rods and cylinders
+          const armGeometry = active && hardwareWanted ? grapplerArmGeometry(v.armParams, {
+            radius: rOffset, y: yOffset, anchorY: offset.y, angle: thetaOffset, side: leftRightSign, row: midTheta,
+            padMount: g.pads.mounts[grapplerIndex], padTwist: padTwistActuation,
+          }) : null
           for (let io = 0; io < INNER_MIDDLE_OUTER.length; io++) {
-            const { sign1, sign2 } = INNER_MIDDLE_OUTER[io]
             const ids = g.hardware.instanceIds
             const pivotId = ids[hardwareInstance++], postId = ids[hardwareInstance++], strutId = ids[hardwareInstance++], cylinderId = ids[hardwareInstance++]
             g.hardware.setVisibleAt(pivotId, active)
@@ -718,17 +722,13 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
             g.hardware.setVisibleAt(strutId, active)
             g.hardware.setVisibleAt(cylinderId, active)
             if (!active || !hardwareWanted) continue
-            const jointRadius = rOffsetPlus + sign1*ballJointRadius
-            g.hardware.setMatrixAt(pivotId, _matrix.makeTranslation(padPoint(_p0, leftRightSign, jointRadius)))
+            const { pivot, base } = armGeometry.arms[io]
+            g.hardware.setMatrixAt(pivotId, _matrix.makeTranslation(pivot))
             if (io === 0) {
-              padPoint(_p0, leftRightSign, rOffset + padCenterToEdge)
-              padPoint(_p1, leftRightSign, rOffset + padCenterToEdge + ballJointClearance + ballJointRadius * 5)
-              g.hardware.setMatrixAt(postId, pointAlongMatrix(_p0, _p1))
+              g.hardware.setMatrixAt(postId, pointAlongMatrix(armGeometry.postStart, armGeometry.postEnd))
             }
-            padPoint(_p0, leftRightSign, jointRadius)
-            anchorPoint(_p1, leftRightSign, sign2)
-            g.hardware.setMatrixAt(strutId, pointAlongMatrix(_p0, _p1))      // piston rod: joint -> anchor
-            g.hardware.setMatrixAt(cylinderId, pointAlongMatrix(_p1, _p0))   // piston cylinder: anchor -> joint
+            g.hardware.setMatrixAt(strutId, pointAlongMatrix(pivot, base))      // piston rod: joint -> anchor
+            g.hardware.setMatrixAt(cylinderId, pointAlongMatrix(base, pivot))   // piston cylinder: anchor -> joint
           }
         }
       }

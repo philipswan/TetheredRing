@@ -1,4 +1,5 @@
 import { screwStateAtDistance } from './rampMotion.js'
+import { screwFlightMaterial, screwFlightProfile } from './screwFlightProfile.js'
 // Launcher specs, rocket engine models and vehicle sizing helpers.
 import * as THREE from 'three'
 import * as tram from '../utils/tram.js'
@@ -389,11 +390,11 @@ export function screwContactSide(motion, distance) {
 // a plain shaft and the pads stay disengaged.
 // Returns -Infinity if the thread is valid from the breech, Infinity if a pad can never fit.
 export function threadStartDistance({ initialVelocity, initialDistance, acceleration, revolutionsPerSecond,
-  threadStarts, shaftRadius, threadRadius, threadThickness, threadTaperRatio, padInnerRadius, padThickness }) {
+  threadStarts, shaftRadius, threadRadius, threadThickness, threadTaperRatio, padInnerRadius, padThickness, flightProfile = null }) {
   initialVelocity = Math.max(1, initialVelocity)
   const radius = Math.min(threadRadius, Math.max(shaftRadius, padInnerRadius))
   const heightFraction = (threadRadius > shaftRadius) ? (radius - shaftRadius) / (threadRadius - shaftRadius) : 0
-  const flightThickness = threadThickness * (1 - (1 - threadTaperRatio) * heightFraction)
+  const flightThickness = flightProfile ? flightProfile.thicknessAt(radius) : threadThickness * (1 - (1 - threadTaperRatio) * heightFraction)
   const width = flightThickness + padThickness
   const circumference = 2 * Math.PI * radius
   const n = Math.max(1, threadStarts)
@@ -430,6 +431,10 @@ export function screwThreadLayout(dParamWithUnits, segmentLength = 0, segmentOri
     threadTaperRatio: p('launcherMassDriverScrewThreadTaperRatio'),
     padInnerRadius: p('launcherMassDriverScrewShaftOuterRadius') + p('adaptiveNutShaftToGrapplerPad'),
     padThickness: p('adaptiveNutGrapplerMagnetThickness') + p('adaptiveNutGrapplerPadLiftAwayDistance'),
+  }
+  if (dParamWithUnits.launcherMassDriverScrewMaterialDensity) {
+    common.flightProfile = screwFlightProfile(common.shaftRadius, common.threadRadius, common.threadThickness,
+      common.threadTaperRatio, nonZero(common.revolutionsPerSecond, 1e-3), screwFlightMaterial(dParamWithUnits))
   }
   const requested = Math.round(p('launcherMassDriverScrewThreadStarts'))
   const maxStarts = (requested >= 1) ? Math.max(2, requested - (requested % 2)) : 8

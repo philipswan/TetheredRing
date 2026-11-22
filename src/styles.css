@@ -131,6 +131,11 @@ html, body {
   display: none !important;
 }
 
+.shot-sidebar-open .grappler-engineering-hud {
+  left: 396px !important;
+  max-width: calc(100vw - 676px) !important;
+}
+
 .shot-sidebar.busy .ss-body {
   pointer-events: none;
   opacity: 0.5;

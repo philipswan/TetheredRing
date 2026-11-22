@@ -1,4 +1,5 @@
 import { nonZero, threadTime, threadSpeed } from './launcherPhysics.js'
+import { screwFlightProfile, screwProfileFaceAngle, screwProfileRadii } from './screwFlightProfile.js'
 import {
   Float32BufferAttribute,
   BufferGeometry,
@@ -67,7 +68,7 @@ class ScrewGeometry extends BufferGeometry {
     minLengthSegmentsPerMeter = 4,
     samplesPerTurn = 16,
     maxLengthSegments = Infinity,
-    threadStartDistance = -Infinity, motion = null) {
+    threadStartDistance = -Infinity, motion = null, flightMaterial = null) {
 
     super();
 
@@ -76,6 +77,14 @@ class ScrewGeometry extends BufferGeometry {
     acceleration = nonZero(acceleration, 1e-3)
     // A zero initial velocity means a zero thread pitch at the breech (and unbounded tessellation)
     initialVelocity = Math.max(1, initialVelocity)
+    const profile = flightMaterial
+      ? screwFlightProfile(shaftOuterRadius, threadRadius, threadThickness, threadTaperRatio, revolutionsPerSecond, flightMaterial)
+      : null
+    const profileRadii = profile ? [...new Set([
+      ...screwProfileRadii(profile), ...screwProfileRadii(profile, flightMaterial.padInnerRadius ?? shaftOuterRadius),
+    ])].sort((a, b) => a - b) : null
+    const flightFaces = profile ? 2 * profileRadii.length - 1 : 3
+    const flightVertices = 2 * flightFaces
 
     this.type = 'ScrewGeometry';
 
@@ -93,7 +102,8 @@ class ScrewGeometry extends BufferGeometry {
       revolutionsPerSecond: revolutionsPerSecond,
       acceleration: acceleration,
       radialSegments: radialSegments,
-      minLengthSegmentsPerMeter: minLengthSegmentsPerMeter
+      minLengthSegmentsPerMeter: minLengthSegmentsPerMeter,
+      flightMaterial, flightVertices, profileRadii,
     };
 
     // helper variables
@@ -164,6 +174,7 @@ class ScrewGeometry extends BufferGeometry {
     this.setAttribute( 'position', new Float32BufferAttribute( vertices, 3 ) );
     this.setAttribute( 'normal', new Float32BufferAttribute( normals, 3 ) );
     this.setAttribute( 'uv', new Float32BufferAttribute( uvs, 2 ) );
+    if (profile) this.computeVertexNormals()
 
     // functions
 
@@ -235,7 +246,7 @@ class ScrewGeometry extends BufferGeometry {
         const T = new Vector3(0, 1, 0)
         const N = new Vector3(-1, 0, 0)  // z-axis is down
         const B = new Vector3(0, 0, 1)   // x-axis is to the right when looking at the back of the launcher
-        const extraOffsetToOuterShaftFirstVertex = 6
+        const extraOffsetToOuterShaftFirstVertex = flightVertices
         const verticesPerFlightOnShaft = (radialSegments + 1)
         const verticesPerFlight = extraOffsetToOuterShaftFirstVertex + verticesPerFlightOnShaft  // Each flight comprises 3 faces with 2 verticies per face plus the vertices on the shaft between two adjacent flights
         const numPointsOuter = verticesPerFlightOnShaft * threadStarts
@@ -249,7 +260,7 @@ class ScrewGeometry extends BufferGeometry {
           P = new Vector3(0, profilePoint.y, 0);
           ringOfVerticesOffset[k+1] = addRingOfVertices(P, T, N, B, numPointsInner, profilePoint.r, profilePoint.normalAngleOffset, 0.5+profilePoint.y, threadRadius, vertices, normals, uvs)
         })
-        ringOfVerticesOffset[lastProfileEntry+2] = 0 //verticesPerFlight * threadStarts * (tubularSegments+1)  // Offset to the start of the vertices for the tubular segment for the breach-facing face
+        ringOfVerticesOffset[lastProfileEntry+2] = profile ? verticesPerFlight * threadStarts * (tubularSegments+1) : 0
         
         let indexGenerator1, indexGenerator2, angleGenerator1, angleGenerator2
 
@@ -259,7 +270,7 @@ class ScrewGeometry extends BufferGeometry {
         indexGenerator2 = (i) => {return ringOfVerticesOffset[0] + (Math.floor(i / verticesPerFlightOnShaft) * verticesPerFlight) + extraOffsetToOuterShaftFirstVertex + (i%verticesPerFlightOnShaft)}
         angleGenerator1 = (i) => {return i * twoPi / numPointsInner}
         angleGenerator2 = (i) => {return vertexAnglesMuzzleEnd[i]}
-        smartStitch(indexGenerator1, indexGenerator2, angleGenerator1, angleGenerator2, numPointsInner, numPointsOuter, indices)
+        smartStitch(indexGenerator1, indexGenerator2, angleGenerator1, angleGenerator2, numPointsInner, numPointsOuter, indices, !!profile)
         
         // Inner profile of shaft
         for (let k = 2; k < lastProfileEntry; k+=2) {
@@ -323,11 +334,11 @@ class ScrewGeometry extends BufferGeometry {
       const threadPitch = rateOfChangeInForwardDisplacement / rateOfChangeInRotationalDistance
   
       const threadHalfOfCrossWidth = Math.min(threadThickness * Math.sqrt(threadPitch**2+1) / Math.abs(threadPitch), shaftOuterRadius/2);
-      const threadBaseHalfAngle = Math.asin(threadHalfOfCrossWidth/shaftOuterRadius)
+      const threadBaseHalfAngle = profile ? screwProfileFaceAngle(profile, shaftOuterRadius, threadPitch, 1) : Math.asin(threadHalfOfCrossWidth/shaftOuterRadius)
       const threadBaseEndAngle = 2 * Math.PI / threadStarts
       const threadTopHalfAngle = Math.asin(threadHalfOfCrossWidth*threadTaperRatio/threadRadius)
       // generate normals and vertices for the current segment
-      const angularStep1 = (threadBaseEndAngle - threadBaseHalfAngle) / radialSegments
+      const angularStep1 = (threadBaseEndAngle - (profile ? 2 : 1) * threadBaseHalfAngle) / radialSegments
 
       const x0 = Math.cos(threadBaseHalfAngle) * shaftOuterRadius
       const y0 = Math.sin(threadBaseHalfAngle) * shaftOuterRadius
@@ -343,12 +354,14 @@ class ScrewGeometry extends BufferGeometry {
         // Thread Faces
 
         // Generate the normals and vertices for the three faces of each flight of the screw thread
+        if (profile) generateProfileFlight(precomputedPartOfAngle1, threadPitch, flightRadius, sideOrEndsSelector, screwSegmentLengthOffset)
         const v = []
         v.push(precomputedPartOfAngle1)
         v.push(precomputedPartOfAngle1)
         v.push(precomputedPartOfAngle1 + threadTopHalfAngle)
         v.push(precomputedPartOfAngle1 + threadBaseHalfAngle)
 
+        if (!profile) {
         for (let j = 0; j<3; j++) {
           const nv = precomputedPartOfAngle1 + ((j-1) * Math.PI/2)
           const sin = Math.sin(nv)
@@ -428,6 +441,8 @@ class ScrewGeometry extends BufferGeometry {
           break;
         }
 
+        }
+
         // Generate the normals and vertices that define the curves for the outer surface of the shaft
         for (let j = 0; j <= radialSegments; j++) {
 
@@ -477,6 +492,7 @@ class ScrewGeometry extends BufferGeometry {
         switch (sideOrEndsSelector) {
           // Side faces
           case 0:
+            if (!profile) {
             // Screw flight back face
             uv.x = screwSegmentLengthOffset;
             uv.y = Math.abs(rotations + ( k * perimeterLength / threadStarts + (threadBaseEndAngle - threadBaseHalfAngle) * shaftOuterRadius) / perimeterLength) % 1;
@@ -504,6 +520,7 @@ class ScrewGeometry extends BufferGeometry {
             uvs.push( uv.x, uv.y );
             //uvsTag.push( 'tff3', 'tff3', 'tff3');
 
+            }
             // Outer surface of shaft
             for ( let j = 0; j <= radialSegments; j++ ) {
               uv.x = screwSegmentLengthOffset;
@@ -515,6 +532,7 @@ class ScrewGeometry extends BufferGeometry {
             break;
           case 1: case 2:
             // End faces
+            if (!profile) {
             for (let j = 0; j<4; j++) {
               const vv = v[j]
               const sin = Math.sin(vv);
@@ -543,6 +561,7 @@ class ScrewGeometry extends BufferGeometry {
             uvs.push( uvArray[3].x, uvArray[3].y );
             //uvsTag.push( 'tff3', 'tff3', 'tff3');
     
+            }
             for ( let j = 0; j <= radialSegments; j++ ) {
               const v = precomputedPartOfAngle2 + j * angularStep1;
               const sin = Math.sin( v );
@@ -554,6 +573,26 @@ class ScrewGeometry extends BufferGeometry {
             }
 
             break;
+        }
+      }
+    }
+
+    function generateProfileFlight(phase, pitch, flightRadius, selector, offset) {
+      const points = []
+      for (const side of [-1, 1]) {
+        const radii = side < 0 ? profileRadii : [...profileRadii].reverse()
+        for (const radius of radii) {
+          const r = flightRadius === shaftOuterRadius ? shaftOuterRadius : radius
+          const angle = phase + screwProfileFaceAngle(profile, r, pitch, side)
+          points.push(new Vector3(-r * Math.sin(angle), P.y, r * Math.cos(angle)))
+        }
+      }
+      for (let edge = 0; edge < points.length - 1; edge++) {
+        for (const point of [points[edge], points[edge + 1]]) {
+          vertices.push(point.x, point.y, point.z)
+          normals.push(0, selector === 1 ? -1 : 1, 0)
+          if (selector === 0) uvs.push(offset, edge / flightFaces)
+          else uvs.push(point.x / threadRadius, point.z / threadRadius)
         }
       }
     }
@@ -624,7 +663,7 @@ class ScrewGeometry extends BufferGeometry {
 
     }
 
-    function smartStitch(indexGenerator1, indexGenerator2, angleGenerator1, angleGenerator2, numPoints1, numPoints2, indices) {
+    function smartStitch(indexGenerator1, indexGenerator2, angleGenerator1, angleGenerator2, numPoints1, numPoints2, indices, reverse = false) {
       
       // This function creates a set of triangles between two rings of verticies. It analyzes the angles associated
       // with the verticies to determine how to construct the triangles optimally.
@@ -676,7 +715,8 @@ class ScrewGeometry extends BufferGeometry {
         const useC = !moreCs ? false : !moreDs ? true : (angleDiffAC < angleDiffBD)
         if (useC) {
           // Use point C to complete the triangle
-          indices.push( indexA, indexB, indexC );
+          if (reverse) indices.push(indexA, indexC, indexB)
+          else indices.push( indexA, indexB, indexC );
           k++
           b = c
           angleB = angleC
@@ -691,7 +731,8 @@ class ScrewGeometry extends BufferGeometry {
         }
         else {
           // Use point D to complete the triangle
-          indices.push( indexA, indexB, indexD );
+          if (reverse) indices.push(indexA, indexD, indexB)
+          else indices.push( indexA, indexB, indexD );
           //console.log(a, b, d, angleA, angleB, angleD)
           k++
           a = d
@@ -726,18 +767,18 @@ class ScrewGeometry extends BufferGeometry {
       let verticesPerFlight
       const innerSurfaceIndexingImplemented = false
       if (innerSurfaceIndexingImplemented && renderInnerSurface) {
-        verticesPerFlight = 2*(radialSegments + 1) + 6  // Part of shaft (outer and inner) plus each thread comprises 3 faces with 2 verticies per face 
+        verticesPerFlight = 2*(radialSegments + 1) + flightVertices
       }
       else {
-        verticesPerFlight = (radialSegments + 1) + 6  // Part of shaft (outer) plus each thread comprises 3 faces with 2 verticies per face
+        verticesPerFlight = (radialSegments + 1) + flightVertices
       }
-      const extraOffsetToOuterShaftFirstVertex = 6
-      const extraOffsetToInnerShaftFirstVertex = (radialSegments + 1) + 6
+      const extraOffsetToOuterShaftFirstVertex = flightVertices
+      const extraOffsetToInnerShaftFirstVertex = (radialSegments + 1) + flightVertices
       for (let i = 1; i <= tubularSegments; i++) {
         for (let k = 0; k < threadStarts; k++) {
 
           // Generate the indices for the thread
-          for (let j = 0; j < 3; j++) {
+          for (let j = 0; j < flightFaces; j++) {
             let l = k * verticesPerFlight + j * 2 + 1
             const a = verticesPerFlight * threadStarts * ( i - 1 ) + ( l - 1 );
             const b = verticesPerFlight * threadStarts * i + ( l - 1 );
@@ -775,11 +816,11 @@ class ScrewGeometry extends BufferGeometry {
           // Cap the ends of the flights
           for (let k = 0; k < threadStarts; k++) {
             const ss = offsetToTubularSegment + k * verticesPerFlight
-            for (let j = 0; j < 2; j++) {
-              const a = ss + 0
-              const b = ss + 1
-              const c = ss + 4
-              const d = ss + 5
+            for (let j = 0; j < (profile ? profileRadii.length - 1 : 2); j++) {
+              const a = ss + (profile ? 2 * j : 0)
+              const b = a + 1
+              const c = ss + (profile ? 2 * (flightFaces - 1 - j) : 4)
+              const d = c + 1
               if (ii==0) {
                 //indices.push( a, b, c );
                 indices.push( a, b, c );
@@ -805,7 +846,7 @@ class ScrewGeometry extends BufferGeometry {
           const a = (tubularSegments+3) * threadStarts * verticesPerFlight + ii
           b = verticesPerFlight * threadStarts * i
           for (let k = 0; k < threadStarts; k++) {
-            for (let j = 0; j < 2; j ++ ) {
+            for (let j = 0; j < (profile ? flightFaces : 2); j ++ ) {
               // Just need to hit the verticies at (radialSegments+1)+1 and (radialSegments+1)+3 to reach the top of the thread
               l = k * verticesPerFlight + j * 2 + 1
               const c = verticesPerFlight * threadStarts * i + l;
@@ -818,7 +859,7 @@ class ScrewGeometry extends BufferGeometry {
               b = c
             }
             for ( let j = 0; j <= radialSegments; j++) {
-              l = 6 + k * verticesPerFlight + j
+              l = flightVertices + k * verticesPerFlight + j
               const c = verticesPerFlight * threadStarts * i + l;
               if (ii==0) {
                 indices.push( a, b, c );

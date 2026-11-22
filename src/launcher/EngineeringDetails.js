@@ -1,5 +1,8 @@
 import { dailyStashingCapacity, TRANSFER_SEASON_DAYS } from './stashingFacility.js'
 import { adaptiveNutEngineering } from './adaptiveNutEngineering.js'
+import { grapplerStrengthReport } from './grapplerLoadSampling.js'
+import { virtualAdaptiveNut } from './AdaptiveNut.js'
+import { GrapplerEstimateError } from './GrapplerEstimateError.js'
 import { massDriverBracketModel } from "./MassDriverBracket.js"
 import { massDriverScrewModel } from "./MassDriverScrew.js"
 import * as tram from '../utils/tram.js'
@@ -801,7 +804,7 @@ export function define_genLauncherSpecs() {
     print("powerToClutches, ", myFormat(powerToClutches/1e9, 3), "GW")
 
     const numFlightsContactedPerScrew = dParamWithUnits['launcherMassDriverNumFlightsContactedPerScrew'].value
-    const {grapplerPadContactLength,grapplerPadContactWidth,launcherGrapplerTotalContactFlights,
+    const {grapplerPadContactLength,grapplerPadContactWidth,launcherGrapplerTotalContactFlights,adaptiveNutMassPerMeter,
       launcherScrewFlightAverageMagneticFluxDensity,launcherGrapplerAttractiveForcePerMeterSquared,launcherGrapplerTotalContactArea} =
       magneticContact
     for (const [key, value] of Object.entries(magneticContact)) {
@@ -809,6 +812,29 @@ export function define_genLauncherSpecs() {
           ['grapplerInterPoleRadialGap','grapplerEffectiveTorqueRadius','launcherGrapplerTotalNormalForce',
             'launcherGrapplerActualContactArea','launcherGrapplerAxialForceCapacity','launcherGrapplerMagneticLoadFraction'].includes(key)) {
         print(key, myFormat(value, 6), specs[key].units)
+      }
+    }
+
+    print('adaptiveNutMassPerMeter', myFormat(adaptiveNutMassPerMeter, 2), 'kg/m')
+    if (dParamWithUnits.launchTrajectorySelector.value !== 1) {
+      try {
+        const { report, metrics } = grapplerStrengthReport(dParamWithUnits, this, virtualAdaptiveNut, specs)
+        this.grapplerStrengthEstimate = report
+        for (const [key, [value, units]] of Object.entries(metrics)) print(key, myFormat(value, 3), units)
+        print('Grappler estimate: sampled loads; guided steel arms with equal sharing. One slot = four pads.',
+          '2D X-Z only; forward/backward loads excluded.',
+          'Excludes nut body, guide reinforcement, hydraulics, coils, fatigue and impact; configured nut mass is unchanged.')
+      }
+      catch (error) {
+        if (!(error instanceof GrapplerEstimateError)) throw error
+        this.grapplerStrengthEstimate = null
+        for (const key of Object.keys(specs)) {
+          if (key.startsWith('adaptiveNutEstimated') || key.startsWith('grapplerAcceleration') ||
+              key.startsWith('grapplerDeceleration') || key === 'adaptiveNutGrapplerLoadSampleCount') delete specs[key]
+          if (key === 'adaptiveNutGrapplerRequiredArmRadius' || key === 'adaptiveNutGrapplerRequiredPostRadius') delete specs[key]
+        }
+        console.warn('Grappler strength estimate unavailable:', error.message)
+        print('Grappler strength estimate unavailable:', error.message)
       }
     }
 
@@ -948,6 +974,10 @@ export function define_genLauncherSpecs() {
     const energySuppliedToFlywheelMotorPerLaunch = energyAddedToOneFlywheelBetweenLaunches / launcherAccelerationEfficiency
     specs['energySuppliedToFlywheelMotorPerLaunch'] = {value: energySuppliedToFlywheelMotorPerLaunch, units: 'J'}
     print('energySuppliedToFlywheelMotorPerLaunch', myFormat(energySuppliedToFlywheelMotorPerLaunch/1e6, 3), "MJ")
+
+    const flywheelRechargePowerPerScrewSegment = energySuppliedToFlywheelMotorPerLaunch / launchSpacingDuringWindow
+    specs['flywheelRechargePowerPerScrewSegment'] = {value: flywheelRechargePowerPerScrewSegment, units: 'W'}
+    print('flywheelRechargePowerPerScrewSegment', myFormat(flywheelRechargePowerPerScrewSegment/1e3, 3), "kW")
 
     const specificHeatOfScrewMaterial = dParamWithUnits['launcherMassDriverScrewMaterialSpecificHeatCapacity'].value
     const specificHeatOfFlywheelMaterial = dParamWithUnits['launcherMassDriverScrewMaterialSpecificHeatCapacity'].value

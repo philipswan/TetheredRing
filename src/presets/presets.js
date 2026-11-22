@@ -53,6 +53,7 @@ export const PRESETS = [
   { id: 'christmasIslandLauncher', label: 'Christmas Island launcher', apply: christmasIslandLauncher },
   { id: 'flightPaths', label: 'Flight paths', apply: flightPaths },
   { id: 'grapplerEngineering', label: 'Grappler engineering', apply: grapplerEngineeringPresets },
+  { id: 'grapplerSubsystem', label: 'Grappler subsystem (isolated twin screws)', apply: grapplerEngineeringPresets },
   { id: 'EvidenceLedgerLinks', label: 'Evidence Ledger Links', apply: EvidenceLedgerLinks },
   { id: 'SpaceportLauncher', label: 'SpaceportLauncher', apply: SpaceportLauncher },
   { id: 'toMarsHawaii', label: 'To Mars from Hawaii (planet2 terrain)', apply: toMarsHawaiiLauncherPresets },

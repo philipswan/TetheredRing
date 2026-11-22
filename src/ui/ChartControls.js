@@ -2,8 +2,10 @@ import { CHART_SERIES } from '../scene/chartSeries.js'
 import { seriesStyle, timeRange, formatValue, editChartRect } from '../scene/chartModel.js'
 
 export class ChartControls {
-  constructor(app) {
+  constructor(app, { series = CHART_SERIES, fitRange = null, help = null, rangeChanged = null } = {}) {
     this.app = app
+    this.series = series
+    this.rangeChanged = rangeChanged
     this.root = document.createElement('div')
     this.root.className = 'chart-controls'
     this.root.setAttribute('aria-label', 'Telemetry chart')
@@ -27,7 +29,10 @@ export class ChartControls {
       this.installLayoutHandle(handle, edge, `Resize chart from ${label}`)
     }
     button(toolbar, 'Curves…', () => this.openPicker())
-    button(toolbar, 'Fit time', () => this.setRange(0, app.store.get('launcherXyChartMaxT')))
+    button(toolbar, 'Fit time', () => {
+      const range = fitRange?.() ?? { start: 0, end: app.store.get('launcherXyChartMaxT') }
+      this.setRange(range.start, range.end)
+    })
     this.handles = {}
     for (const [id, label] of [['start', 'Time window start'], ['pan', 'Pan time window'], ['end', 'Time window end']]) {
       const handle = button(this.root, '', () => {})
@@ -54,20 +59,20 @@ export class ChartControls {
     const heading = document.createElement('div'); heading.className = 'chart-picker-heading'
     const title = document.createElement('strong'); title.textContent = 'Chart curves'; heading.append(title)
     button(heading, 'Done', () => this.dialog.close()); this.dialog.append(heading)
-    const help = document.createElement('p')
-    help.textContent = 'Each unit has its own labeled scale. Fewer curves give more room for detail. Grappler curves describe launch 0; pad curves follow grappler 1.'
-    this.dialog.append(help)
+    const helpText = document.createElement('p')
+    helpText.textContent = help ?? 'Each unit has its own labeled scale. Fewer curves give more room for detail. Grappler curves describe launch 0; pad curves follow grappler 1.'
+    this.dialog.append(helpText)
     this.search = document.createElement('input'); this.search.type = 'search'; this.search.placeholder = 'Find a curve…'
     this.search.setAttribute('aria-label', 'Find a chart curve')
     this.search.addEventListener('input', () => this.renderChoices()); this.dialog.append(this.search)
     const actions = document.createElement('div'); actions.className = 'chart-picker-actions'
     button(actions, 'Clear selection', () => {
-      for (const series of CHART_SERIES) app.store.set(series.key, false)
+      for (const series of this.series) app.store.set(series.key, false)
       app.store.set('chartHiddenCurves', JSON.stringify(this.choices().filter(s => !s.key).map(s => s.name)))
       this.changed()
     })
-    button(actions, 'Grappler handovers', () => {
-      for (const series of CHART_SERIES) app.store.set(series.key, series.key.startsWith('showGrappler'))
+    if (this.series.some(series => series.key?.startsWith('showGrappler'))) button(actions, 'Grappler handovers', () => {
+      for (const series of this.series) app.store.set(series.key, series.key.startsWith('showGrappler'))
       app.store.set('chartHiddenCurves', JSON.stringify(this.choices().filter(s => !s.key).map(s => s.name)))
       this.changed()
     })
@@ -132,7 +137,7 @@ export class ChartControls {
   }
 
   choices() {
-    return [...CHART_SERIES, ...this.app.overlays.xyChart.curveInfo.filter(c => !CHART_SERIES.some(s => s.name === c.name))]
+    return [...this.series, ...this.app.overlays.xyChart.curveInfo.filter(c => !this.series.some(s => s.name === c.name))]
   }
 
   renderChoices() {
@@ -152,7 +157,7 @@ export class ChartControls {
         this.changed()
       })
       const swatch = document.createElement('span'); swatch.className = 'chart-swatch'
-      const style = seriesStyle(series.index)
+      const style = series.color ? series : seriesStyle(series.index)
       swatch.style.borderColor = style.color
       swatch.style.borderTopStyle = style.dash.length ? (style.dash[0] === 2 ? 'dotted' : 'dashed') : 'solid'
       const name = document.createElement('span'); name.textContent = series.name
@@ -162,21 +167,22 @@ export class ChartControls {
     }
   }
 
-  setRange(start, end) {
+  setRange(start, end, notify = true) {
     const range = timeRange(start, end, this.app.store.get('launcherXyChartMaxT'))
     this.app.store.set('chartStartTime', range.start)
     this.app.store.set('chartEndTime', range.end)
     this.changed()
+    if (notify) this.rangeChanged?.(range)
   }
 
-  moveRange(id, start, end, delta) {
+  moveRange(id, start, end, delta, notify = true) {
     const limit = this.app.overlays.xyChart.limit
     if (id === 'pan') {
       delta = Math.max(-start, Math.min(limit - end, delta))
-      this.setRange(start + delta, end + delta)
+      this.setRange(start + delta, end + delta, notify)
     }
-    else if (id === 'start') this.setRange(Math.min(end - 0.01, start + delta), end)
-    else this.setRange(start, Math.max(start + 0.01, end + delta))
+    else if (id === 'start') this.setRange(Math.min(end - 0.01, start + delta), end, notify)
+    else this.setRange(start, Math.max(start + 0.01, end + delta), notify)
   }
 
   beginDrag(event, id) {
@@ -187,8 +193,12 @@ export class ChartControls {
     const start = chart.minX, end = chart.maxX
     const scale = chart.limit / ((chart.width - 96) * this.displayScale)
     handle.setPointerCapture(event.pointerId)
-    const move = e => this.moveRange(id, start, end, (e.clientX - x) * scale)
-    const finish = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('lostpointercapture', finish) }
+    const move = e => this.moveRange(id, start, end, (e.clientX - x) * scale, false)
+    const finish = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('lostpointercapture', finish)
+      this.rangeChanged?.({ start: chart.minX, end: chart.maxX })
+    }
     handle.addEventListener('pointermove', move)
     handle.addEventListener('lostpointercapture', finish)
   }
@@ -227,5 +237,10 @@ export class ChartControls {
       h.setAttribute('aria-valuenow', String(value))
       h.setAttribute('aria-valuetext', `${formatValue(value)} seconds`)
     }
+  }
+
+  dispose() {
+    this.root.remove()
+    this.dialog.remove()
   }
 }

@@ -814,7 +814,7 @@ export class ShotController {
     if (this.recordingSize) throw new Error('A fixed-step capture is already running.')
     const factor = clampSupersample(supersample, width, height, maxRenderSize(app.renderer))
     const previousBuildBudget = PixelLOD.buildBudget
-    const markers = [app.camera.trackingMarker, app.camera.targetMarker, app.camera.orbitMarker]
+    const markers = [app.camera.trackingMarker, app.camera.targetMarker, app.camera.orbitMarker].filter(Boolean)
     const markerVisibility = markers.map(m => m.visible)
     let progress, blur, supersampler, capture
     let lastYield = performance.now()
@@ -826,7 +826,7 @@ export class ShotController {
       app.setRenderSize(width, height, { pixelRatio: factor })
       app.clock.setFixedStep(1 / fps)
       PixelLOD.buildBudget = Infinity
-      app.quality.applyForRecording()
+      app.quality?.applyForRecording()
       StructureLines.setPixelScale(factor)
       if (app.clouds) app.clouds.pixelScale = factor
       markers.forEach(m => { m.visible = false })
@@ -896,7 +896,7 @@ export class ShotController {
       PixelLOD.buildBudget = previousBuildBudget
       app.clock.setFixedStep(null)
       this.recordingSize = null
-      app.quality.apply()
+      app.quality?.apply()
       app.onResizeAfterRecording()
       app.renderer.setAnimationLoop(() => app.frame())
     }

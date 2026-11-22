@@ -4,6 +4,7 @@ import { buildScrewGeometry } from './ScrewGeometryBuilder.js'
 import * as tram from '../utils/tram.js'
 import { VirtualObject, parameterSignature } from './VirtualObject.js'
 import { PixelLOD } from '../scene/PixelLOD.js'
+import { screwFlightMaterial } from './screwFlightProfile.js'
 
 // Screw levels of detail, chosen by the screw's on-screen diameter in pixels. The flights follow the
 // thread model in launcherPhysics (threadTime: unrolled, the flight is a quadratic in the thread
@@ -83,7 +84,7 @@ export class massDriverScrewModel {
             launcherMassDriverScrewRevolutionsPerSecond,
             launchVehicleMassDriverForwardAcceleration,
             modelRadialSegments,
-            minLengthSegmentsPerMeter)
+            minLengthSegmentsPerMeter, 16, Infinity, -Infinity, null, screwFlightMaterial(dParamWithUnits))
         const massDriverScrewMesh = new THREE.Mesh(massDriverScrewGeometry, massDriverScrewMaterials[segmentIndex%2])
         massDriverScrewMesh.name = "massDriverScrew"
 
@@ -212,7 +213,7 @@ export function sharedScrewGeometry(segment, levelIndex, level, sync) {
     geometry = buildScrewGeometry([
       segment.screwLength, v.shaftOuterRadius, v.shaftInnerRadius, v.threadRadius, v.threadThickness,
       v.threadTaperRatio, segment.threadStarts, bucketDistance, v0, x0, rps, a,
-      segment.radialSegments, level.segmentsPerMeter, level.samplesPerTurn, level.maxSegments, start],
+      segment.radialSegments, level.segmentsPerMeter, level.samplesPerTurn, level.maxSegments, start, null, v.flightMaterial],
       { async: !sync, priority: Infinity })   // (serves many segments)
     sharedGeometries.set(key, geometry)
     if (typeof geometry.then === 'function') {
@@ -264,7 +265,7 @@ function screwGeometryFor(group, levelIndex) {
       segment.screwLength, v.shaftOuterRadius, v.shaftInnerRadius, v.threadRadius, v.threadThickness,
       v.threadTaperRatio, segment.threadStarts, segment.baseDistanceAlongScrew, v.launcherMassDriver1InitialVelocity,
       v.initialDistance, v.launcherMassDriverScrewRevolutionsPerSecond, v.launchVehicleMassDriverForwardAcceleration,
-      segment.radialSegments, level.segmentsPerMeter, level.samplesPerTurn, level.maxSegments, v.threadLayout.threadStartDistance, v.motion],
+      segment.radialSegments, level.segmentsPerMeter, level.samplesPerTurn, level.maxSegments, v.threadLayout.threadStartDistance, v.motion, v.flightMaterial],
       // The screws nearest to needing this level first; dropped once the screw is going away and smaller
       // than the level, or the model has moved to another segment.
       { async: !sync, priority: () => lod.onScreenPixels / level.minPixels, wanted: () => group._screwIndex === screwIndex && (lod.pixelGrowth >= 1 || lod.onScreenPixels >= level.minPixels) })
@@ -301,7 +302,7 @@ export class virtualMassDriverScrew extends VirtualObject {
     return parameterSignature(dParamWithUnits,
       ['launcherMassDriverScrew', 'launchVehicleMassDriverForwardAcceleration', 'launcherMassDriver1InitialVelocity', 'launcherMassDriver2InitialVelocity', 'adaptiveNutBodyLength',
         'adaptiveNutGrapplerMagnetThickness', 'adaptiveNutGrapplerPadLiftAwayDistance', 'adaptiveNutShaftToGrapplerPad'],
-      ['SidewaysOffset', 'UpwardsOffset', 'Material', 'Density', 'Cost', 'STL'])
+      ['SidewaysOffset', 'UpwardsOffset', 'Cost', 'STL'])
   }
 
   static disposePool(options) {
@@ -326,6 +327,7 @@ export class virtualMassDriverScrew extends VirtualObject {
     v.threadRadius = dParamWithUnits['launcherMassDriverScrewThreadRadius'].value
     v.threadThickness = dParamWithUnits['launcherMassDriverScrewThreadThickness'].value
     v.threadTaperRatio = dParamWithUnits['launcherMassDriverScrewThreadTaperRatio'].value
+    v.flightMaterial = screwFlightMaterial(dParamWithUnits)
     v.threadStarts = dParamWithUnits['launcherMassDriverScrewThreadStarts'].value
     v.launcherMassDriverScrewRevolutionsPerSecond = dParamWithUnits['launcherMassDriverScrewRevolutionsPerSecond'].value
     v.launchVehicleMassDriverForwardAcceleration = dParamWithUnits['launchVehicleMassDriverForwardAcceleration'].value

@@ -439,7 +439,11 @@ export class GrapplerLatticePlan {
   get joinMoves() {
     if (this._joinMoves) return this._joinMoves
     const N = this.samplesAt(0).length, K = this.lastStep, hop = 2 * this.half
-    const planned = Array.from({ length: N }, (_, i) => this.plannedHolds(i))
+    const planned = Array.from({ length: N }, (_, i) => {
+      const holds = this.plannedHolds(i)
+      this.onProgress?.('Planning handovers', 0.6 + 0.05 * i / N)
+      return holds
+    })
     // Each grappler's holds as they stand: the plan's, with the moves taken so far.
     const holds = planned.map(list => list.map(h => ({ ...h })))
     const heldAt = (i, k) => {
@@ -489,6 +493,7 @@ export class GrapplerLatticePlan {
     // looked for again until no more can be made, each judged against the holds as they then stand.
     const moves = Array.from({ length: N }, () => [])
     for (let round = 0, added = 1; added && round < N; round++) {
+      this.onProgress?.('Joining neighbouring grips', 0.65 + 0.1 * round / N)
       added = 0
       for (const stretch of loneStretches()) {
         const i = stretch.i

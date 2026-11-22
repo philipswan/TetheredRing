@@ -23,6 +23,7 @@ import { StructureLines } from '../scene/structureLines.js'
 import { Highlights } from '../scene/Highlights.js'
 import { InstancedProxyPool } from '../scene/InstancedProxyPool.js'
 import { GraphicsQuality, QUALITY_PRESETS } from './GraphicsQuality.js'
+import { applyWebsiteProfile } from '../presets/websiteProfile.js'
 import { Planet, defaultPlanetAssets } from '../planet/Planet.js'
 import { Sailboats } from '../scene/Sailboats.js'
 import { Clouds, SHELL_TOP } from '../planet/clouds/Clouds.js'
@@ -131,6 +132,7 @@ export class App {
     this.nonGUIParams = {}
     this.store = new ParameterStore(createParameterDefinitions())
     this.preset = applyPreset(this.presetId, this.store.definitions, this.nonGUIParams)
+    if (import.meta.env.VITE_WEBSITE_PROFILE === 'true') applyWebsiteProfile(this.store.definitions, this.nonGUIParams)
     this.store.derive()
     // The parameters as the preset left them, for the view status's list of changes (src/ui/ViewStatus.js).
     this.presetParameters = this.store.snapshot()
