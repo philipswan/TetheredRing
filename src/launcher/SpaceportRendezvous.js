@@ -2,22 +2,33 @@ import {spaceportAtmosphere} from './spaceportAtmosphere.js'
 import * as THREE from 'three'
 import { CatmullRomSuperCurve3, quaternionFromFrame } from '../curves/SuperCurves.js'
 import { createSpaceportMission } from './spaceportOrbit.js'
+import { SpaceportCaptureSled, spaceportCaptureSledLayout, spaceportDisplayDimensions } from './SpaceportCaptureSled.js'
 
 export function configureSpaceportFlight(launcher, params, planet, position, velocity, specs, chartData = null) {
   launcher.spaceportStation?.dispose()
   launcher.spaceportStation = null
   launcher.spaceportMission = null
   if (!params.spaceportRendezvousEnabled?.value) return
-  const mission = createSpaceportMission({ position, velocity, mu: planet.gravitationalParameter,
+  const dryMass = params.launchVehicleEmptyMass.value + params.launchVehiclePayloadMass.value
+  const physicalParams = { ...params, launcherVisualRadiusScale: { value: 1 },
+    launcherVisualLengthScale: { value: 1 }, visualExagertion: { value: 1 } }
+  const missionOptions = { position, velocity, mu: planet.gravitationalParameter,
     omega: 2 * Math.PI / planet.lengthOfSiderealDay, deficit: params.spaceportVelocityDeficit.value,
-    stationLength: params.spaceportStationLength.value, acceleration: params.spaceportCaptureAcceleration.value })
+    stationLength: params.spaceportStationLength.value, acceleration: params.spaceportCaptureAcceleration.value,
+    sledMass: params.launchSledMass.value, fitTrack: params.spaceportFitCaptureToTrack?.value ?? false,
+    sledBounds: spaceportCaptureSledLayout(params).bounds,
+    physicalSledBounds: spaceportCaptureSledLayout(physicalParams).bounds,
+    fitTrackBlend: Math.max(0, Math.min(1, ((params.visualExagertion?.value ?? 80) - 1) / 79)) }
+  const mission = createSpaceportMission({ ...missionOptions, spacecraftMass: dryMass + params.launchVehiclePropellantMass.value })
   const tubeTime = launcher.timeWithinEvacuatedTube
   const atmosphere = spaceportAtmosphere(mission, planet, params, launcher.planetRadius, tubeTime)
+  // Fuel is consumed before rendezvous. Size the common grappler force from
+  // the spacecraft mass that actually reaches the station, plus the empty sled.
+  Object.assign(mission, createSpaceportMission({ ...missionOptions, spacecraftMass: dryMass + atmosphere.remaining }))
   mission.atmosphere = atmosphere
   launcher.propellantConsumed = atmosphere.consumed
   launcher.remainingPropellantAfterFreeFlight = atmosphere.remaining
   launcher.payloadPlusRemainingPropellant = params.launchVehiclePayloadMass.value + atmosphere.remaining
-  const dryMass = params.launchVehicleEmptyMass.value + params.launchVehiclePayloadMass.value
   launcher.massFraction = (dryMass + atmosphere.remaining) / (dryMass + params.launchVehiclePropellantMass.value)
   launcher.payloadFraction = params.launchVehiclePayloadMass.value / (dryMass + params.launchVehiclePropellantMass.value)
   launcher.energyLostToDragWhileInAtmosphere = atmosphere.dragEnergy
@@ -63,7 +74,7 @@ export function configureSpaceportFlight(launcher, params, planet, position, vel
     const axis = mission.stationAt(tau).axis, tangent = new THREE.Vector3().crossVectors(axis, radial)
     const speed = inertial.velocity.length()
     return radial.multiplyScalar(planet.gravitationalParameter / mission.radius ** 2 - speed ** 2 / mission.radius)
-      .addScaledVector(tangent, tau < mission.apogeeTime + mission.captureDuration ? params.spaceportCaptureAcceleration.value : 0)
+      .addScaledVector(tangent, tau < mission.apogeeTime + mission.captureDuration ? mission.captureAcceleration : 0)
   }
   launcher.freeFlightPositionCurve = curve
   launcher.durationOfFreeFlight = duration
@@ -71,8 +82,9 @@ export function configureSpaceportFlight(launcher, params, planet, position, vel
   launcher.spaceportReleaseTime = launcher.timeWithinFeederRail + launcher.timeWithinMassDriver1 + launcher.timeWithinMassDriver2 + launcher.launchVehicleTimeWithinRamp
   // Raise only the station's display, consistently throughout the scene.
   // The spacecraft stays on its physical trajectory, including during approach.
-  const stationDisplayLift = 3500 + params.launchVehicleRadius.value * (params.launcherVisualRadiusScale?.value ?? 1) + 1000
-  launcher.spaceportStation = new SpaceportStation(launcher.scene, mission, stationDisplayLift)
+  const stationDisplayLift = spaceportCaptureSledLayout(params).stationLift
+  launcher.spaceportStation = new SpaceportStation(launcher.scene, mission, stationDisplayLift, params)
+  specs.spaceportEffectiveStationLength = {value: mission.stationLength, units: 'm'}
   specs.spaceportDragCompensationPropellant = {value: atmosphere.consumed, units: 'kg'}
   specs.spaceportPeakRocketFlow = {value: atmosphere.peakFlow, units: 'kg/s'}
   specs.spaceportPeakAerodynamicDrag = {value: atmosphere.peakDrag, units: 'N'}
@@ -81,6 +93,13 @@ export function configureSpaceportFlight(launcher, params, planet, position, vel
   specs.spaceportCircularOrbitSpeed = {value: mission.circularSpeed, units: 'm/s'}
   specs.spaceportVelocityDeficit = {value: mission.deltaV, units: 'm/s'}
   specs.spaceportRendezvousTime = {value: launcher.spaceportReleaseTime + mission.apogeeTime, units: 's'}
+  specs.spaceportFittedCaptureAcceleration = {value: mission.captureAcceleration, units: 'm/s2'}
+  specs.spaceportSledTravelDistance = {value: mission.travelDistance, units: 'm'}
+  specs.spaceportSledSpeedMatchAcceleration = {value: mission.sledAcceleration, units: 'm/s2'}
+  specs.spaceportSledSpeedMatchTime = {value: mission.sledAccelerationDuration, units: 's'}
+  specs.spaceportSledSpeedMatchDistance = {value: mission.sledAccelerationDistance, units: 'm'}
+  specs.spaceportGrapplerTangentialForce = {value: mission.captureForce, units: 'N'}
+  specs.spaceportCoupledMass = {value: mission.coupledMass, units: 'kg'}
   specs.spaceportStationCaptureTime = {value: mission.captureDuration, units: 's'}
   specs.spaceportStationCaptureTrackLength = {value: mission.captureDistance, units: 'm'}
   specs.spaceportStationEndMargin = {value: mission.endMargin, units: 'm'}
@@ -95,7 +114,7 @@ export function configureSpaceportFlight(launcher, params, planet, position, vel
       const speed = mission.inertialAt(tau).velocity.length()
       const values = {altitude: air.altitude, pressure: planet.airPressureAtAltitude(air.altitude), airSpeed: air.airSpeed,
         drag: air.drag, flow: air.massFlowRate, mass: dryMass + params.launchVehiclePropellantMass.value - atmosphere.consumedAt(tau),
-        forwardAcceleration: capturing ? params.spaceportCaptureAcceleration.value : 0,
+        forwardAcceleration: capturing ? mission.captureAcceleration : 0,
         upwardAcceleration: tau >= mission.apogeeTime ? planet.gravitationalParameter / mission.radius ** 2 - speed ** 2 / mission.radius : 0}
       for (const [key, series] of Object.entries(chartData)) series.push(new THREE.Vector3(start + time, values[key], 0))
     }
@@ -103,7 +122,7 @@ export function configureSpaceportFlight(launcher, params, planet, position, vel
 }
 
 class SpaceportStation {
-  constructor(parent, mission, visualAltitudeOffset = 0) {
+  constructor(parent, mission, visualAltitudeOffset = 0, params = null) {
     this.mission = mission
     this.visualAltitudeOffset = visualAltitudeOffset
     this.root = new THREE.Group(); this.root.name = 'spaceportStation'
@@ -115,20 +134,32 @@ class SpaceportStation {
     }
     const rail = new THREE.CatmullRomCurve3(arc)
     const material = new THREE.MeshBasicMaterial({color: 0x42e7ff})
-    const core = new THREE.Mesh(new THREE.TubeGeometry(rail, 160, 3500, 8, false), material)
+    const display = spaceportDisplayDimensions(params ?? {}, mission.stationLength)
+    const core = new THREE.Mesh(new THREE.TubeGeometry(rail, 160, display.trackRadius, 8, false), material)
     core.name = 'spaceportCaptureTrack'; this.root.add(core)
     const panels = new THREE.MeshBasicMaterial({color: 0x3855aa, side: THREE.DoubleSide})
-    for (let i = 0; i < 12; i++) {
-      const u = (i + 0.5) / 12, point = rail.getPoint(u)
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(30000, 5000, 1000), panels)
-      panel.position.copy(point); this.root.add(panel)
+    // Thousands of physical-sized panels share one geometry and draw call.
+    const panelArray = new THREE.InstancedMesh(new THREE.BoxGeometry(
+      display.panelWidth, display.panelLength, display.panelHeight), panels, display.panelCount)
+    panelArray.name = 'spaceportSolarPanels'
+    const panelMatrix = new THREE.Matrix4(), panelRotation = new THREE.Quaternion()
+    const panelAxis = new THREE.Vector3(1, 0, 0), panelScale = new THREE.Vector3(1, 1, 1)
+    for (let i = 0; i < display.panelCount; i++) {
+      const u = (i + 0.5) / display.panelCount, point = rail.getPoint(u)
+      const tangent = rail.getTangent(u)
+      panelRotation.setFromAxisAngle(panelAxis, Math.atan2(tangent.z, tangent.y))
+      panelArray.setMatrixAt(i, panelMatrix.compose(point, panelRotation, panelScale))
     }
+    panelArray.instanceMatrix.needsUpdate = true
+    panelArray.computeBoundingSphere()
+    this.root.add(panelArray)
     const leading = new THREE.Object3D()
     leading.position.copy(arc.at(-1)); leading.name = 'spaceportLeadingEdge'; this.root.add(leading)
     const captureEntry = new THREE.Object3D()
     const entryAngle = (mission.stationLength / 2 - mission.endMargin) / mission.radius
     captureEntry.position.set(0, mission.radius * Math.sin(entryAngle), mission.radius * (Math.cos(entryAngle) - 1))
     captureEntry.name = 'spaceportCaptureEntry'; this.root.add(captureEntry)
+    if (params) this.captureSled = new SpaceportCaptureSled(this.root, mission, params, visualAltitudeOffset)
     this.update(0)
   }
   frameAt(time) {
@@ -142,10 +173,15 @@ class SpaceportStation {
     const frame = this.frameAt(time)
     this.root.position.copy(frame.position)
     this.root.quaternion.copy(quaternionFromFrame(frame.forward, frame.upward))
+    this.captureSled?.update(time, frame)
   }
   dispose() {
     const materials = new Set()
-    this.root.traverse(node => { node.geometry?.dispose(); if (node.material) materials.add(node.material) })
+    this.root.traverse(node => {
+      node.geometry?.dispose()
+      if (node.isInstancedMesh) node.dispose()
+      if (node.material) materials.add(node.material)
+    })
     for (const material of materials) material.dispose()
     this.root.removeFromParent()
   }

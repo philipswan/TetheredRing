@@ -105,7 +105,35 @@ export function solveSpaceportSizing(params) {
   return result
 }
 
-export function createSpaceportMission({ position, velocity, mu, omega, deficit, stationLength, acceleration }) {
+// Bound the whole displayed sled along the curved track. Its heading follows
+// planet-relative vehicle velocity, so allow its maximum yaw from the orbital
+// track tangent as well as its width, height and asymmetric longitudinal offset.
+function sledTrackClearances(bounds, radius, entrySpeed, axis, omega) {
+  if (!bounds || ![bounds.min.x, bounds.min.y, bounds.min.z,
+    bounds.max.x, bounds.max.y, bounds.max.z].every(Number.isFinite) || radius + bounds.min.z <= 0) {
+    throw new Error('Track fitting requires valid displayed sled bounds.')
+  }
+  const cosine = Math.max(-1, Math.min(1, axis.dot(polarAxis)))
+  const crossSpeed = Math.abs(omega) * radius * Math.sqrt(1 - cosine * cosine)
+  const yaw = Math.atan2(crossSpeed, entrySpeed - omega * radius * cosine)
+  // These are signed offsets from the flight reference point. At physical
+  // scale the entire sled is ahead of that point, so its rear offset is
+  // negative: the reference must travel past the track end to place the body
+  // at the end. Clamping it to zero leaves a sled-length-dependent gap.
+  let front = -Infinity, rear = -Infinity
+  for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) {
+    for (const sign of [1, -1]) {
+      const angle = Math.max(-yaw, Math.min(yaw, Math.atan2(sign * x, sign * y)))
+      const projection = sign * y * Math.cos(angle) + sign * x * Math.sin(angle)
+      if (sign === 1) front = Math.max(front, projection)
+      else rear = Math.max(rear, projection)
+    }
+  }
+  return { front: radius * Math.atan2(front, radius + (front >= 0 ? bounds.min.z : bounds.max.z)),
+    rear: radius * Math.atan2(rear, radius + (rear >= 0 ? bounds.min.z : bounds.max.z)) }
+}
+
+export function createSpaceportMission({ position, velocity, mu, omega, deficit, stationLength, acceleration, spacecraftMass, sledMass, fitTrack = false, sledBounds, physicalSledBounds, fitTrackBlend = 1 }) {
   const orbit = orbitalInvariants(position, velocity, mu), e = orbit.eccentricity
   const periapsis = orbit.eccentricityVector.clone().normalize(), side = new Vector3().crossVectors(orbit.axis, periapsis)
   const trueAnomaly = Math.atan2(position.dot(side), position.dot(periapsis))
@@ -113,13 +141,48 @@ export function createSpaceportMission({ position, velocity, mu, omega, deficit,
   const initialM = initialE - e * Math.sin(initialE), n = Math.sqrt(mu / orbit.a ** 3)
   const apogeeTime = (Math.PI - initialM) / n
   const radius = orbit.apogeeRadius, circularSpeed = Math.sqrt(mu / radius), entrySpeed = orbit.h / radius
-  const deltaV = circularSpeed - entrySpeed, captureDuration = deltaV / acceleration
-  const captureDistance = deltaV ** 2 / (2 * acceleration)
+  const deltaV = circularSpeed - entrySpeed
   if (Math.abs(deltaV - deficit) > 0.1) throw new Error('Spaceport launch does not meet the requested velocity deficit.')
+  if (![spacecraftMass, sledMass].every(Number.isFinite) || spacecraftMass < 0 || sledMass <= 0) {
+    throw new Error('Spaceport capture requires nonnegative spacecraft mass and positive sled mass.')
+  }
+  const coupledMass = spacecraftMass + sledMass
+  const accelerationRatio = coupledMass / sledMass
+  const clearances = fitTrack ? sledTrackClearances(sledBounds, radius, entrySpeed, orbit.axis, omega)
+    : { front: 0, rear: 0 }
+  const targetCaptureAcceleration = acceleration
+  let physicalStationLength = stationLength
+  if (fitTrack && physicalSledBounds) {
+    if (!(acceleration > 0)) throw new Error('Capture acceleration must be positive.')
+    const physical = sledTrackClearances(physicalSledBounds, radius, entrySpeed, orbit.axis, omega)
+    physicalStationLength = deltaV ** 2 / (2 * acceleration) * (1 + 1 / accelerationRatio)
+      + physical.front + physical.rear
+    const blend = Math.max(0, Math.min(1, fitTrackBlend))
+    stationLength = physicalStationLength + (stationLength - physicalStationLength) * blend
+  }
+  const travelDistance = stationLength - clearances.front - clearances.rear
+  if (!(travelDistance > 0)) throw new Error('The spaceport is shorter than the displayed capture sled.')
+  if (fitTrack) acceleration = deltaV ** 2 / (2 * travelDistance) * (1 + 1 / accelerationRatio)
+  const captureDuration = deltaV / acceleration
+  const captureDistance = deltaV ** 2 / (2 * acceleration)
   if (!(acceleration > 0 && captureDistance < stationLength)) throw new Error('The station capture track is too short for its acceleration.')
-  // Centre the acceleration track within the station, sharing spare length
-  // equally between the leading and trailing ends (5 km each in this preset).
-  const endMargin = (stationLength - captureDistance) / 2
+  const captureForce = coupledMass * acceleration
+  // The same grapplers apply the same tangential force in either direction;
+  // before rendezvous only the empty sled is accelerated.
+  const sledAcceleration = captureForce / sledMass
+  const sledAccelerationDuration = deltaV / sledAcceleration
+  const sledAccelerationDistance = deltaV ** 2 / (2 * sledAcceleration)
+  if (sledAccelerationDistance + captureDistance > stationLength) {
+    throw new Error('The station track is too short for sled speed matching and coupled capture.')
+  }
+  // Centre the coupled run where possible. Reserve enough track in front of
+  // rendezvous for the force-limited run-up, rather than changing its force.
+  const endMargin = fitTrack ? clearances.front + sledAccelerationDistance
+    : Math.max((stationLength - captureDistance) / 2, sledAccelerationDistance)
+  const sledStartDistance = fitTrack ? clearances.front : endMargin - sledAccelerationDistance
+  const trailingMargin = stationLength - endMargin - captureDistance
+  // Infinite station mass: neither acceleration phase changes its orbit.
+  const sledAccelerationStartTime = apogeeTime - sledAccelerationDuration
   const apogeeDirection = periapsis.clone().negate()
   const circularState = (angle, speed) => {
     const radial = apogeeDirection.clone().applyAxisAngle(orbit.axis, angle)
@@ -150,7 +213,31 @@ export function createSpaceportMission({ position, velocity, mu, omega, deficit,
       .applyAxisAngle(polarAxis, -omega * time)
     return { ...state, position: p, velocity: v }
   }
+  const sledStateAt = time => {
+    const t = time - apogeeTime
+    if (t >= 0) {
+      const burn = Math.min(t, captureDuration)
+      return { ...toPlanet(inertialAt(time), time), coupled: true,
+        phase: t < captureDuration ? 'capturing' : 'docked',
+        stationDistance: endMargin + deltaV * burn - 0.5 * acceleration * burn ** 2,
+        relativeVelocity: Math.min(0, -deltaV + acceleration * burn),
+        tangentialAcceleration: t < captureDuration ? acceleration : 0,
+        movingMass: coupledMass, tangentialForce: t < captureDuration ? captureForce : 0 }
+    }
+    const elapsed = Math.max(0, Math.min(sledAccelerationDuration, time - sledAccelerationStartTime))
+    const stationDistance = sledStartDistance + 0.5 * sledAcceleration * elapsed ** 2
+    const relativeVelocity = -sledAcceleration * elapsed
+    const leadingAngle = circularSpeed / radius * t + endMargin / radius
+    const state = circularState(leadingAngle - stationDistance / radius, circularSpeed + relativeVelocity)
+    return { ...toPlanet(state, time), coupled: false,
+      phase: time < sledAccelerationStartTime ? 'ready' : 'speedMatching', stationDistance,
+      relativeVelocity, tangentialAcceleration: time >= sledAccelerationStartTime ? -sledAcceleration : 0,
+      movingMass: sledMass, tangentialForce: time >= sledAccelerationStartTime ? -captureForce : 0 }
+  }
   return { ...orbit, radius, circularSpeed, entrySpeed, deltaV, apogeeTime, captureDuration, captureDistance, stationLength, endMargin,
+    spacecraftMass, sledMass, coupledMass, captureForce, captureAcceleration: acceleration, trailingMargin,
+    fitTrack, fitTrackBlend, physicalStationLength, targetCaptureAcceleration, accelerationRatio, travelDistance, sledFrontClearance: clearances.front, sledRearClearance: clearances.rear,
+    sledAcceleration, sledAccelerationDuration, sledAccelerationDistance, sledStartDistance, sledAccelerationStartTime, sledStateAt,
     duration: apogeeTime + captureDuration + 60,
     ballisticStateAt: time => toPlanet(ballisticInertialAt(time), time),
     ballisticReturnTime: surfaceRadius => {

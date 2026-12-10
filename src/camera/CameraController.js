@@ -1194,7 +1194,7 @@ export class CameraController {
   }
 
   // Number keys: track the nearest object of TRACKABLE_TYPES[index]; pressing again releases it.
-  toggleTracking(index, { toggle = true } = {}) {
+  toggleTracking(index, { toggle = true, aim = true } = {}) {
     const type = TRACKABLE_TYPES[index]
     if (!type) return false
     if (toggle && this.tracker.type === type) {
@@ -1204,7 +1204,7 @@ export class CameraController {
     }
     if (!this.tracker.findNearest(type, this.camera.position)) return false
     const raw = this.tracker.target
-    return this.follow(this.tracker.worldEntry(raw), { aim: true, trackerTarget: raw })
+    return this.follow(this.tracker.worldEntry(raw), { aim, trackerTarget: raw })
   }
 
   stopTracking() {

@@ -2,7 +2,7 @@ import { solveSpaceportSizing } from '../launcher/spaceportOrbit.js'
 import { toMarsHawaiiLauncherPresets } from './toMarsHawaiiLauncherPresets.js'
 import { planetSetup } from './planetSetup.js'
 
-// Drag-compensated flight followed by electromagnetic capture 5 km behind the station's leading edge.
+// Drag-compensated flight followed by equal-force capture fitted to the full station and sled.
 export function SpaceportLauncher(params, scene) {
   toMarsHawaiiLauncherPresets(params, scene)
   const values = {
@@ -13,12 +13,13 @@ export function SpaceportLauncher(params, scene) {
     adaptiveNutGrapplerSwitchoverTime: 0.1,
     spaceportRendezvousEnabled: true, spaceportApogeeAltitude: 300000,
     spaceportVelocityDeficit: 1000, spaceportStationLength: 110000,
-    spaceportCaptureAcceleration: 5,
+    spaceportFitCaptureToTrack: true, spaceportCaptureAcceleration: 80,
     launchVehicleCoefficientOfDrag: 0.035, launchVehiclePropellantMassFlowRate: 514.49,
     launchVehiclePropellantMass: 3000, launchVehicleAdaptiveThrust: false,
     launchVehicleShowCrew: false, numVirtualHumanFigures: 0,
     launcherCoastTime: 1200, launcherSlowDownPassageOfTime: 1,
     launcherStartDelayInSeconds: 0,
+    visualExagertion: 80, trackingMode: 1, trackingFollow: 1,
     launcherVisualRadiusScale: 1000, launcherVisualLengthScale: 900,
     launchVehicleScaleFactor: 1, launchSledScaleFactor: 1, adaptiveNutScaleFactor: 1,
     adaptiveNutAutoSize: false,
@@ -56,7 +57,7 @@ export function SpaceportLauncher(params, scene) {
   delete scene.launchTrackCamera
   scene.spaceportOverviewCamera = true
   scene.spaceportInitialZoom = 10
-  scene.initialTrackingHotkey = '0'
+  scene.initialTrackingAnchor = { type: 'launchVehicle', launchIndex: 0, orient: 'follow' }
   scene.overrideClipPlanes = true
   scene.nearClip = 100
   scene.farClip = 100000000

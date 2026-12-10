@@ -13,15 +13,18 @@ import { applyLauncherVisualScale, resetLauncherVisualScale } from '../../src/la
 
 const near = (a, b, tolerance = 1e-5) => assert.ok(Math.abs(a - b) < tolerance, `${a} != ${b}`)
 
-test('Chimborazo launch reaches 300 km, uses a 110 km station with 5 km margins and circularizes', () => {
+test('Chimborazo launch reaches 300 km, supports manual 80 m/s2 capture on a 110 km station', () => {
   const params = createParameterDefinitions(), scene = {}
   SpaceportLauncher(params, scene)
+  params.spaceportFitCaptureToTrack.value = false
   const d = new ParameterStore(params).derived, sizing = solveSpaceportSizing(d)
   const ramp = evaluateSpaceportRamp(d, sizing.entrySpeed, sizing.upwardAcceleration)
   const mu = ramp.planet.gravitationalParameter
   const mission = createSpaceportMission({position: ramp.position, velocity: ramp.velocity, mu,
     omega: 2 * Math.PI / ramp.planet.lengthOfSiderealDay, deficit: 1000,
-    stationLength: d.spaceportStationLength.value, acceleration: 5})
+    stationLength: d.spaceportStationLength.value, acceleration: d.spaceportCaptureAcceleration.value,
+    spacecraftMass: d.launchVehicleEmptyMass.value + d.launchVehiclePayloadMass.value + d.launchVehiclePropellantMass.value,
+    sledMass: d.launchSledMass.value})
   let lo = 0, hi = mission.apogeeTime
   for (let i = 0; i < 50; i++) {
     const mid = (lo + hi) / 2
@@ -86,13 +89,13 @@ test('Chimborazo launch reaches 300 km, uses a 110 km station with 5 km margins 
       near(lag, mission.endMargin + mission.captureDistance, 0.001)
     }
   }
-  near(mission.captureDuration, 200)
-  near(mission.captureDistance, 100000)
-  near(mission.endMargin, 5000)
-  near(apogee.position.angleTo(mission.stationAt(mission.apogeeTime).leading.position) * mission.radius, 5000, 0.001)
+  near(mission.captureDuration, 12.5)
+  near(mission.captureDistance, 6250)
+  near(mission.endMargin, 51875)
+  near(apogee.position.angleTo(mission.stationAt(mission.apogeeTime).leading.position) * mission.radius, mission.endMargin, 0.001)
   const craft = mission.stateAt(end), leading = mission.stationAt(end).leading
   const angle = craft.position.angleTo(leading.position)
-  near(mission.stationLength - angle * mission.radius, 5000, 0.001)
+  near(mission.stationLength - angle * mission.radius, mission.trailingMargin, 0.001)
   assert.ok(mission.captureDistance < mission.stationLength)
   assert.equal(scene.spaceportOverviewCamera, true)
 
@@ -105,7 +108,7 @@ test('Chimborazo launch reaches 300 km, uses a 110 km station with 5 km margins 
     assert.deepEqual(other[key], d[key], `Visual scale altered ${key}`)
   }
   assert.throws(() => createSpaceportMission({position: ramp.position, velocity: ramp.velocity,
-    mu, omega: 0, deficit: 1000, stationLength: 50000, acceleration: 5}), /too short/)
+    mu, omega: 0, deficit: 1000, stationLength: 50000, acceleration: 5, spacecraftMass: 27000, sledMass: 2000}), /too short/)
 })
 
 test('render exaggeration preserves the physical centre and does not accumulate on reused models', () => {

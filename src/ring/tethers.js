@@ -7,6 +7,7 @@ import {
 
 import * as tram from '../utils/tram.js'
 import * as kmlutils from '../export/kmlutils.js'
+import { curveForkTree, forkedTether, ringEndForkLevel } from '../tethers/forkedTether.js'
 
 // Roots (TetherGeometry's rootProfiles) are sampled at most this far apart along the catenary.
 const ROOT_PROFILE_STEP = 100 // m
@@ -294,31 +295,6 @@ class TetherGeometry extends BufferGeometry {
       }
     })
 
-    // Dang it!!! I reused 'θ' here so now it has two meanings. It has one meaning in the catenary-of-constant-stress formula and another in the spherical coordinate system in which the tethers are generated.
-    // Super sorry! Will add to my backlog.
-    class Branch {
-      constructor(base_point, base_dr, base_dω, base_dθ, target_point, target_dr, target_dω, target_dθ, crossSectionalAreaFraction, cosineFactor) {
-        this.base_point = base_point
-        this.base_dr = base_dr                   // This is the distance from the root tether segment to the base of the current branch in the r-axis
-        this.base_dω = base_dω                   // This is the distance from the root tether segment to the base of the current branch in the r-axis
-        this.base_dθ = base_dθ                   // This is the distance from the root tether segment to the base of the current branch in the θ-axis
-        this.target_point = target_point
-        this.target_dr = target_dr               // This is the distance from the root tether segment to point on the ring that the current segment is heading towards, in the r-axis
-        this.target_dω = target_dω               // This is the distance from the root tether segment to point on the ring that the current segment is heading towards, in the r-axis
-        this.target_dθ = target_dθ               // This is the distance from the root tether segment to point on the ring that the current segment is heading towards, in the θ-axis
-        this.dr_0 = base_dr
-        this.dr_1 = 0
-        this.dω_0 = base_dω
-        this.dω_1 = 0
-        this.dθ_0 = base_dθ
-        this.dθ_1 = 0
-        this.stripIndex = -1     // '-1' indicates that a strip has not been started for this branch yet
-        this.crossSectionalAreaDivider = crossSectionalAreaFraction
-        this.cosineFactor = cosineFactor
-        this.strands = 1         // Number of full-detail strands this branch stands for (>1 when forks are merged)
-      }
-    }
-
     const numMainRings = dParamWithUnits['numMainRings'].value
     const mainRingSpacing = dParamWithUnits['mainRingSpacing'].value
     const whenToForkVertically = dParamWithUnits['whenToForkVertically'].value
@@ -383,164 +359,64 @@ class TetherGeometry extends BufferGeometry {
     // mergeVertical: the vertical fork to the numMainRings rings only forks sideways, heading for the
     // middle of the rings.
     function makeTetherStrips(θ, referencePoint, catenaryPoints, pointB_s, numTetherPoints, numMainRings, mainRingSpacing, whenToForkVertically, numForkLevels, numTethers, tetherSpanOverlapFactor, tetherFiberDensity, genSpecs, specs, tetherBranchesLength, tetherVolume, out, mergeForks = 0, mergeVertical = false) {
-      const {strips: tetherStrips, thicknesses: tetherStripThicknesses, areas: tetherStripCrossSectionalAreas, strands: tetherStripStrands} = out
-      const tetherSpan = 2 * Math.PI / numTethers * tetherSpanOverlapFactor
-
-      // Spherical coordinates (r, ω, θ) are defined using three.js convention, where ω is the polar angle, θ is the equitorial angle 
-      let r_0 = catenaryPoints[0].r
-      let ω_0 = catenaryPoints[0].ω
-      let s_0 = catenaryPoints[0].s
-      let crossSectionalArea_0 = catenaryPoints[0].crossSectionalArea
-      let r_1
-      let ω_1
-      let s_1
-      let crossSectionalArea_1
-      let branches = []
+      const span = 2 * Math.PI / numTethers * tetherSpanOverlapFactor
+      const last = numTetherPoints - 1
+      const sample = t => {
+        const x = Math.max(0, Math.min(last, t * last)), i = Math.min(last - 1, Math.floor(x)), f = x - i
+        const a = catenaryPoints[i], b = catenaryPoints[i + 1]
+        return { r: tram.lerp(a.r, b.r, f), omega: tram.lerp(a.ω, b.ω, f),
+          s: tram.lerp(a.s, b.s, f), area: tram.lerp(a.crossSectionalArea, b.crossSectionalArea, f) }
+      }
+      const hasVertical = whenToForkVertically >= 1 && whenToForkVertically <= numForkLevels
+      const ringCount = hasVertical ? numMainRings : 1
+      const verticalRadius = catenaryPoints[numTetherPoints - 2 ** whenToForkVertically]?.r ?? catenaryPoints[last].r
+      // Curves in spherical design coordinates. RingAssembly moves the complete catenary design
+      // onto the ellipsoid along with the ring; keep that physical design and its stress law here.
+      const curves = Array.from({ length: ringCount }, (_, k) => ({ getPointAt: u => {
+        const offset = (k - (ringCount - 1) / 2) * mainRingSpacing
+        const top = sample(1)
+        return new Vector3(top.r + offset * Math.sin(crv.constructionEquivalentLatitude),
+          top.omega + offset * Math.cos(crv.constructionEquivalentLatitude) / verticalRadius,
+          θ + (u - 0.5) * span)
+      } }))
+      const tree = curveForkTree({ curves, levels: numForkLevels,
+        curveLevel: ringEndForkLevel(numForkLevels, whenToForkVertically), mergeLevels: mergeForks, mergeCurves: mergeVertical })
+      const branches = forkedTether({
+        path: t => { const p = sample(t); return new Vector3(p.r, p.omega, θ) },
+        end: { tree, forkAt: depth => (numTetherPoints - 2 ** (numForkLevels - depth)) / last },
+        segments: last, includeCoordinates: true,
+        project: p => new Vector3().setFromSphericalCoords(p.x, p.y, p.z).sub(referencePoint),
+      })
+      let spoolArea = catenaryPoints[0].crossSectionalArea
+      for (let i = 1; i < catenaryPoints.length; i++) {
+        const a = catenaryPoints[i - 1], b = catenaryPoints[i]
+        if (a.s < pointB_s && pointB_s < b.s) spoolArea = tram.lerp(spoolArea, b.crossSectionalArea, (pointB_s - a.s) / (b.s - a.s))
+      }
       tetherBranchesLength[0] = 0
       tetherVolume[0] = 0
-
-      // The first "branch" is the main trunck of the tether.
-      branches.push(new Branch(0, 0.0, 0.0, 0.0, numTetherPoints, 0.0, 0.0, 0.0, 1.0, 1.0))  // This defines the trunk of the tether
-      const trunk = branches[0]
-
-      const mro = (numMainRings - 1)/2
-
-      let crossSectionalAreaFraction = 1.0
-
-      for (let i = 0; i<=numTetherPoints-2; i++) {
-        r_1 = catenaryPoints[i+1].r
-        ω_1 = catenaryPoints[i+1].ω
-        s_1 = catenaryPoints[i+1].s
-        crossSectionalArea_1 = catenaryPoints[i+1].crossSectionalArea
-
-        if ((s_0<pointB_s) && (pointB_s<s_1)) {
-          // Since part of this tether segment is still on the spool, we need to recalculate the r_0, ω_0, and crossSectionalArea_0 values more accurately by using lerps...
-          const frac = (pointB_s-s_0)/(s_1-s_0)
-          r_0 = tram.lerp(r_0, r_1, frac)
-          ω_0 = tram.lerp(ω_0, ω_1, frac)
-          crossSectionalArea_0 = tram.lerp(crossSectionalArea_0, crossSectionalArea_1, frac)
+      for (const branch of branches) {
+        const points = [], areas = [], thicknesses = []
+        const { parameters } = branch
+        for (let i = 1; i < parameters.length; i++) {
+          const a = sample(parameters[i - 1]), b = sample(parameters[i])
+          if (b.s <= pointB_s) continue
+          const f = a.s < pointB_s ? (pointB_s - a.s) / (b.s - a.s) : 0
+          const coordinate = branch.coordinates[i - 1].clone().lerp(branch.coordinates[i], f)
+          const p0 = new Vector3().setFromSphericalCoords(coordinate.x, coordinate.y, coordinate.z).sub(referencePoint), p1 = branch.points[i]
+          const length = p0.distanceTo(p1), ds = b.s - Math.max(pointB_s, a.s)
+          const cosine = length / ds
+          // Preserve the existing constant-stress design's segment sizing and spool clipping.
+          const area0 = spoolArea * branch.fraction * cosine, area1 = b.area * branch.fraction * cosine
+          if (!points.length) { points.push(p0); areas.push(area0); thicknesses.push(2 * Math.sqrt(area0 / Math.PI)) }
+          points.push(p1); areas.push(area1); thicknesses.push(2 * Math.sqrt(area1 / Math.PI))
+          if (genSpecs) {
+            tetherBranchesLength[0] += length
+            tetherVolume[0] += (areas[areas.length - 2] + area1) / 2 * length
+          }
         }
-
-        const logOfDistanceFromTether = Math.log2(numTetherPoints-i)
-        if ((i>0) && (Number.isInteger(logOfDistanceFromTether))) {      // If we're at a point where the tether segments fork...
-          const logNumStays = numForkLevels + 1 - logOfDistanceFromTether
-          const target_dθ_Alteration = tetherSpan/(2**(logNumStays+1))
-          if (logOfDistanceFromTether!=whenToForkVertically) {
-            crossSectionalAreaFraction *= 0.5
-          }
-          else {
-            crossSectionalAreaFraction *= 0.5/numMainRings
-          }
-          branches.forEach((branch, index) => {
-            if (logOfDistanceFromTether<=mergeForks) {
-              // Merged fork: one branch heading for the centre of the branches it replaces (the
-              // children's targets are symmetric about the parent's). It starts a new strip because
-              // its strand count differs from the parent's.
-              const merged = new Branch(i, branch.dr_0, branch.dω_0, branch.dθ_0, numTetherPoints, branch.target_dr, branch.target_dω, branch.target_dθ, crossSectionalAreaFraction, 1.0)
-              merged.strands = branch.strands * ((logOfDistanceFromTether!=whenToForkVertically) ? 2 : 2*numMainRings)
-              branches.push(merged)
-            }
-            else if (logOfDistanceFromTether!=whenToForkVertically || mergeVertical) {
-              //const checkCrossSectionalAreaFraction =  2**(-logNumStays)
-              // Create two new branches (left and right), then delete the original
-              // (With mergeVertical, at the vertical fork each of these stands for numMainRings strands.)
-              const strands = branch.strands * ((logOfDistanceFromTether==whenToForkVertically) ? numMainRings : 1)
-              for (const sign of [1, -1]) {
-                const child = new Branch(i, branch.dr_0, branch.dω_0, branch.dθ_0, numTetherPoints, branch.target_dr, branch.target_dω, branch.target_dθ + sign*target_dθ_Alteration, crossSectionalAreaFraction, 1.0)
-                child.strands = strands
-                branches.push(child)
-              }
-            }
-            else {
-              // For the branching where we also fork vertically, create numMainRings up/down branches to connect to the rings
-              for (let k = 0; k<numMainRings; k++) {
-                const target_dr_Alteration = (k-mro)*mainRingSpacing * Math.sin(crv.constructionEquivalentLatitude)
-                const target_dω_Alteration = (k-mro)*mainRingSpacing * Math.cos(crv.constructionEquivalentLatitude) / r_0    // Dividing by r_0 is an approximation, a better r value may be needed for perfect accuracy
-                branches.push(new Branch(i, branch.dr_0, branch.dω_0, branch.dθ_0, numTetherPoints, branch.target_dr + target_dr_Alteration, branch.target_dω + target_dω_Alteration, branch.target_dθ + target_dθ_Alteration, crossSectionalAreaFraction, 1.0))
-                branches.push(new Branch(i, branch.dr_0, branch.dω_0, branch.dθ_0, numTetherPoints, branch.target_dr + target_dr_Alteration, branch.target_dω + target_dω_Alteration, branch.target_dθ - target_dθ_Alteration, crossSectionalAreaFraction, 1.0))
-              }
-            }
-            delete branches[index]    // Some advice out there says not to use delete because then len() will return wrong results, but it's efficient at this task
-          })
-        }
-
-        // As we travel up the catenery curve, we use the branch descriptions to generate "tether strips" which are lists of 3D points that define the tether's geometry.
-        branches.forEach((branch) => {
-          const alpha = (i+1 - branch.base_point)/(numTetherPoints-1 - branch.base_point)
-          branch.dr_1 = tram.lerp(branch.base_dr, branch.target_dr, alpha)
-          branch.dω_1 = tram.lerp(branch.base_dω, branch.target_dω, alpha)
-          branch.dθ_1 = tram.lerp(branch.base_dθ, branch.target_dθ, alpha)
-          if (s_1>pointB_s) {   // When raising the ring, points on the parts of the tether that are on the spool have all have the same coordinates (i.e. the spool's coordinates).
-            let branch_r0, branch_r1, branch_ω0, branch_ω1, branch_θ0, branch_θ1, branch_s0, branch_s1
-            if (s_0<pointB_s) {
-              // We need to recalculate the branch.dr_0 and branch.dθ_0 values more accurately by using a lerp...
-              // Note, this code doesn't recalculate the values correctly for the final tether branches that fork away vertically 
-              const frac = (pointB_s-s_0)/(s_1-s_0)
-              branch.dr_0 = tram.lerp(branch.dr_0, branch.dr_1, frac)
-              branch.dω_0 = tram.lerp(branch.dω_0, branch.dω_1, frac)
-              branch.dθ_0 = tram.lerp(branch.dθ_0, branch.dθ_1, frac)
-              branch_s0 = pointB_s
-            }
-            else {
-              branch_s0 = s_0
-            }
-
-            branch_s1 = s_1 
-            branch_r0 = r_0 + branch.dr_0
-            branch_r1 = r_1 + branch.dr_1
-            branch_ω0 = ω_0 + branch.dω_0
-            branch_ω1 = ω_1 + branch.dω_1
-            branch_θ0 = θ + branch.dθ_0
-            branch_θ1 = θ + branch.dθ_1
-
-            // The cosine factor is used to adjust for the increased thickness of the various tether branches due to fanout.
-            const branchCurveLength = branch_s1-branch_s0
-
-            const firstPointFlag = (branch.stripIndex==-1) 
-            if (firstPointFlag) {
-              // Start a new array for the strip, add it to the array of arrays, and register its index with the branch object 
-              branch.stripIndex = tetherStrips.push( [] ) - 1
-              if (branch === trunk) out.trunks?.push(branch.stripIndex)
-              tetherStripCrossSectionalAreas.push( [] )
-              tetherStripThicknesses.push( [] )
-              tetherStripStrands.push(branch.strands)
-              // Push the branch's first point onto the tether stirps array 
-              const absolutePoint = new Vector3().setFromSphericalCoords(branch_r0, branch_ω0, branch_θ0)
-              tetherStrips[branch.stripIndex].push( absolutePoint.sub(referencePoint) )
-            }
-            const absolutePoint = new Vector3().setFromSphericalCoords(branch_r1, branch_ω1, branch_θ1)
-            tetherStrips[branch.stripIndex].push( absolutePoint.sub(referencePoint) )
-            const stripSegmentLength = tetherStrips[branch.stripIndex][tetherStrips[branch.stripIndex].length-1].distanceTo(tetherStrips[branch.stripIndex][tetherStrips[branch.stripIndex].length-2])
-            
-            // Cross sectional area increases as we travel up the catenary of constant stress.
-            // It decreases (that is, it is distributed across multiple branches) when the tether forks.
-            // It also increases when the tether branches are not perpendicular to the ring (the one-over-cosine factor).
-            const thicknessCosineFactor = stripSegmentLength/branchCurveLength
-            // a = pi*(d/2)^2, so d = 2*sqrt(a/pi)
-            if (firstPointFlag) {
-              const branchCrossSectionalArea = crossSectionalArea_0 * branch.crossSectionalAreaDivider * thicknessCosineFactor
-              tetherStripCrossSectionalAreas[branch.stripIndex].push(branchCrossSectionalArea)
-              tetherStripThicknesses[branch.stripIndex].push(2 * Math.sqrt(branchCrossSectionalArea / Math.PI))   // diameter (m)
-            }
-            const branchCrossSectionalArea = crossSectionalArea_1 * branch.crossSectionalAreaDivider * thicknessCosineFactor
-            tetherStripCrossSectionalAreas[branch.stripIndex].push(branchCrossSectionalArea)
-            tetherStripThicknesses[branch.stripIndex].push(2 * Math.sqrt(branchCrossSectionalArea / Math.PI))   // diameter (m)
-
-            if (genSpecs) {
-              const csAreas = tetherStripCrossSectionalAreas[branch.stripIndex]
-              const n = csAreas.length
-              tetherBranchesLength[0] += stripSegmentLength
-              tetherVolume[0] += (csAreas[n-2] + csAreas[n-1]) / 2 * stripSegmentLength
-            }
-  
-          }
-          branch.dr_0 = branch.dr_1
-          branch.dω_0 = branch.dω_1
-          branch.dθ_0 = branch.dθ_1
-        })
-        r_0 = r_1
-        ω_0 = ω_1
-        s_0 = s_1
+        if (!points.length) continue
+        if (branch.isTrunk) out.trunks?.push(out.strips.length)
+        out.strips.push(points); out.areas.push(areas); out.thicknesses.push(thicknesses); out.strands.push(branch.strands)
       }
     }
 
@@ -1056,4 +932,4 @@ class TetherGeometry extends BufferGeometry {
   }
 }
 
-export {TetherGeometry}
+export {TetherGeometry}

@@ -32,6 +32,7 @@ export const DEFAULT_PRESET_ID = 'default'
 
 export const PRESETS = [
   { id: 'default', label: 'Default overview', apply: defaultBehaviour },
+  { id: 'newZealandLauncher', label: 'New Zealand launcher (Ruapehu)', apply: newZealandLauncher },
   { id: 'launchVehicleOrbit', label: 'Launch vehicle orbit', apply: launchVehicleOrbit },
   { id: 'launchVehicleDollyShot', label: 'Launch vehicle dolly shot', apply: launchVehicleDollyShot },
   { id: 'launchVehiclePanShot', label: 'Launch vehicle pan shot', apply: launchVehiclePanShot },
@@ -87,6 +88,8 @@ export function applyPreset(id, guidParamWithUnits, nonGUIParams) {
   nonGUIParams['startTimerActions'] = (startTimerParams) => {}
   nonGUIParams['setResolutionFromBackgroundVideo'] = false
   preset.apply(guidParamWithUnits, nonGUIParams)
+  // Keep clouds off by default in every preset to reduce rendering cost.
+  guidParamWithUnits.showClouds.value = false
   // Apply after inherited presets finish choosing their location (e.g. SpaceportLauncher
   // inherits Hawaii settings but moves to Ecuador). 18:00 HST is 04:00 UTC.
   const inHawaii = (lat, lon) => lat >= 18 && lat <= 23 && lon >= -161 && lon <= -154
@@ -101,6 +104,15 @@ export function applyPreset(id, guidParamWithUnits, nonGUIParams) {
 }
 
 function defaultBehaviour(guidParamWithUnits, nonGUIParams) {
+  // Keep the ring-mounted ramp exit east of Ruapehu's summit on the WGS84 terrain.
+  // At ring fraction 0.76081 this places the exit at 39.281 S, 175.575 E.
+  guidParamWithUnits.finalLocationRingCenterLatitude.value = 14.5377333444
+  guidParamWithUnits.finalLocationRingCenterLongitude.value = 186.5737977816
+  guidParamWithUnits.launcherRampEndLatitude.value = -39.281
+  guidParamWithUnits.launcherRampEndLongitude.value = 175.575
+  // Terrain sweep: best upper-ramp fit near 380 m/s2 (about 297 m RMS above 1 km).
+  guidParamWithUnits.launchVehicleRampUpwardAcceleration.value = 380
+  planetSetup(nonGUIParams, { near: ['new_zealand'] })
   
   nonGUIParams['orbitControlsTarget'] = new THREE.Vector3(0, 0, 0)
   nonGUIParams['orbitControlsUpDirection'] = new THREE.Vector3(0, 1, 0)
@@ -110,6 +122,28 @@ function defaultBehaviour(guidParamWithUnits, nonGUIParams) {
   nonGUIParams['nearClip'] = 0.1
   nonGUIParams['farClip'] = 600000000
 
+}
+
+function newZealandLauncher(guidParamWithUnits, nonGUIParams) {
+  // Keep the ring-mounted ramp exit east of Ruapehu's summit on the WGS84 terrain.
+  // At ring fraction 0.76081 this places the exit at 39.281 S, 175.575 E.
+  guidParamWithUnits.finalLocationRingCenterLatitude.value = 14.5377333444
+  guidParamWithUnits.finalLocationRingCenterLongitude.value = 186.5737977816
+  guidParamWithUnits.launcherRampEndLatitude.value = -39.281
+  guidParamWithUnits.launcherRampEndLongitude.value = 175.575
+  // Terrain sweep: best upper-ramp fit near 380 m/s2 (about 297 m RMS above 1 km).
+  guidParamWithUnits.launchVehicleRampUpwardAcceleration.value = 380
+  planetSetup(nonGUIParams, { near: ['new_zealand'] })
+  
+  guidParamWithUnits['showEarthsAtmosphere'].value = false
+
+  nonGUIParams['orbitControlsTarget'] = new THREE.Vector3(384360.0625038343, -4036517.239272121, -4953593.543189132)
+  nonGUIParams['orbitControlsUpDirection'] = new THREE.Vector3(0.06004212084212705, -0.6305573328498524, -0.7738167701168409)
+  nonGUIParams['orbitControlsObjectPosition'] = new THREE.Vector3(385850.53280059557, -4038559.992998772, -4952349.526610437)
+  nonGUIParams['cameraUp'] = new THREE.Vector3(0.06004212084212705, -0.6305573328498524, -0.7738167701168409)
+  nonGUIParams['overrideClipPlanes'] = false
+  nonGUIParams['nearClip'] = 0.1
+  nonGUIParams['farClip'] = 600000000
 }
 
 function launchVehicleOrbit(guidParamWithUnits, nonGUIParams) {

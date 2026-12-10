@@ -86,14 +86,14 @@ export default async function ({page, screenshot}) {
     app.updateLauncher()
     if (!nutClass.isVisible || nutClass.numObjects !== 1) throw new Error('Showing adaptive nuts did not restore the Spaceport nut')
     // The station must not oscillate relative to the tracked vehicle around
-    // capture completion (~816 s), where event samples have unequal spacing.
+    // capture completion, where event samples have unequal spacing.
     for (let k = -360; k <= 360; k++) {
       const burn = Math.min(m.captureDuration, m.captureDuration + k / 60)
       const time = rendezvous + m.captureDuration + k / 60
       const point = obj.frameAt(ref, time).f.point
       const leading = m.stationAt(time - l.spaceportReleaseTime).leading.position
       const lag = point.angleTo(leading) * m.radius
-      const expected = m.endMargin + m.deltaV * burn - 0.5 * app.d.spaceportCaptureAcceleration.value * burn ** 2
+      const expected = m.endMargin + m.deltaV * burn - 0.5 * m.captureAcceleration * burn ** 2
       if (Math.abs(lag - expected) > 0.05) throw new Error('Capture transition introduces a tracking oscillation')
     }
     const events = app.shots.resolver.events({type: 'world'}, 0, 1000)

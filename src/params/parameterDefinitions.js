@@ -258,10 +258,11 @@ export function createParameterDefinitions() {
   spaceportRendezvousEnabled: {value: false, autoMap: true, onChange: 'updateLauncher', folder: 'Launcher'},
   spaceportApogeeAltitude: {value: 300000, units: 'm', autoMap: true, min: 100000, max: 2000000, onChange: 'updateLauncher', folder: 'Launcher'},
   spaceportVelocityDeficit: {value: 1000, units: 'm/s', autoMap: true, min: 100, max: 3000, onChange: 'updateLauncher', folder: 'Launcher'},
-  spaceportStationLength: {value: 110000, units: 'm', autoMap: true, min: 1000, max: 2000000, onChange: 'updateLauncher', folder: 'Launcher'},
-  spaceportCaptureAcceleration: {value: 5, units: 'm/s2', autoMap: true, min: 0.1, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
-  launcherVisualRadiusScale: {value: 1, units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
-  launcherVisualLengthScale: {value: 1, units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
+  spaceportStationLength: {value: 110000, label: 'Station length at 80X', units: 'm', autoMap: true, min: 1000, max: 2000000, onChange: 'updateLauncher', folder: 'Launcher'},
+  spaceportFitCaptureToTrack: {value: false, label: 'Fit capture to displayed track', autoMap: true, onChange: 'updateLauncher', folder: 'Launcher'},
+  spaceportCaptureAcceleration: {value: 80, label: 'Capture a at 1X / manual', units: 'm/s2', autoMap: true, min: 0.1, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherVisualRadiusScale: {value: 1, label: 'Radius scale at 80X', units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherVisualLengthScale: {value: 1, label: 'Length scale at 80X', units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
   numLaunchesPerDay: {value: 4, units: 'launches/day', autoMap: true, min: 1, max: 10000, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   numLaunchesPerMarsTransferSeason: {value: 14*4, units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
   numberOfMarsTransferSeasons: {value: 10, units: '', autoMap: true, min: 1, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -372,6 +373,16 @@ export function createParameterDefinitions() {
   launcherMassDriverTubeInnerRadius: {value: 4.5, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
   exagerateNonElevatedTubeFactor: {value: 1, units: '', autoMap: true, min: 1, max: 10, onChange: 'updateLauncher', folder: 'Launcher'},
   // Where the tube is under the sea it is buoyant, held down by cables to the sea floor in inverted Vs (to resist currents).
+  launcherSuspensionTetherSpacing: {value: 5000, units: 'm', autoMap: true, min: 100, max: 5000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherSuspensionSpacingPerLength: {value: 0.17, units: '', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},   // trunk spacing per metre of local cable length (capped by launcherSuspensionTetherSpacing)
+  launcherSuspensionAttachmentSpacing: {value: 1000/256, units: 'm', autoMap: true, min: 1, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherSuspensionTetherRadius: {value: 0.1, units: 'm', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
+  // Stabilization tethers run from the elevated evacuated tube down to ground anchors on both sides.
+  launcherStabilizationTetherSlope: {value: 60, units: 'degrees', autoMap: true, min: 15, max: 85, onChange: 'updateLauncher', folder: 'Launcher'},   // angle above horizontal of each tether's chord
+  launcherStabilizationSpacingPerLength: {value: 0.17, units: '', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},   // trunk spacing per metre of local tether length
+  launcherStabilizationAttachmentSpacing: {value: 1000/64, units: 'm', autoMap: true, min: 1, max: 500, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherStabilizationTetherRadius: {value: 0.05, units: 'm', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherStabilizationCatenary: {value: 2, units: '', autoMap: true, min: 0.3, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},   // catenary constant of each tether as a multiple of its length (larger = straighter)
   launcherMassDriverMooringSpacing: {value: 1000, units: 'm', autoMap: true, min: 20, max: 5000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverMooringCableRadius: {value: 0.1, units: 'm', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverMooringSpread: {value: 1, units: '', autoMap: true, min: 0, max: 3, onChange: 'updateLauncher', folder: 'Launcher'},   // sideways distance of each anchor per metre of depth below the tube (1 = 45 degree legs)
@@ -615,6 +626,7 @@ export function createParameterDefinitions() {
   moonFollowsDate: {value: true, units: '', autoMap: true, onChange: 'updatedParam', folder: 'Rendering'},
   showOcean: {value: true, units: '', autoMap: true, onChange: 'adjustOcean', folder: 'Rendering'},
   // Clouds and rain from the weather at the simulated date (see src/planet/clouds/Clouds.js).
+  visualExagertion: {value: 80, label: 'Visual exaggeration (X)', units: 'X', autoMap: true, min: 1, max: 100, step: 1, onChange: 'updateLauncher', folder: 'Rendering'},
   showClouds: {value: true, units: '', autoMap: true, onChange: 'adjustClouds', folder: 'Rendering'},
   // The camera readout with a Copy view link, bottom right (see src/ui/ViewStatus.js; never recorded).
   showViewStatus: {value: true, units: '', autoMap: true, onChange: 'adjustViewStatus', folder: 'Rendering'},
@@ -671,6 +683,8 @@ export function createParameterDefinitions() {
   showLaunchTrajectory: {value: false, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
   showMassDriverTube: {value: massDriverShows, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
   showLiftFans: {value: massDriverShows, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
+  showSuspensionTethers: {value: true, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
+  showStabilizationTethers: {value: true, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
   showMooringCables: {value: massDriverShows, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
   showMassDriverRail: {value: massDriverShows, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
   showMassDriverBrackets: {value: massDriverShows, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},

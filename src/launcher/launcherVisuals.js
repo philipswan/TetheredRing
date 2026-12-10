@@ -1,7 +1,13 @@
 import { Vector3 } from 'three'
 
-// These factors belong only to render transforms. Never feed them back into
-// geometry sizing, trajectory design, terrain fitting or engineering costs.
+// These factors normally belong only to render transforms. The explicit
+// Spaceport displayed-track fit also uses the sled's rendered bounds to choose
+// capture timing; other engineering, terrain and trajectory sizing ignore them.
+// The master control preserves each preset's established appearance at 80X.
+export function calibratedVisualScale(reference, exaggeration = 80) {
+  return 1 + (reference - 1) * (Math.max(1, Math.min(100, exaggeration)) - 1) / 79
+}
+
 export function launcherVisualScales(params) {
   return { radius: params.launcherVisualRadiusScale?.value ?? 1,
     length: params.launcherVisualLengthScale?.value ?? 1 }

@@ -117,6 +117,13 @@ export class App {
     await this.loadBackgroundImage()
     this.buildGui()
     this.shots = new ShotController(this)
+    if (this.nonGUIParams.initialTrackingAnchor) {
+      // Establish the analytic lock before the first render, rather than
+      // discovering a rendered vehicle and retargeting on an animation frame.
+      this.pendingInitialTracking = null
+      this.shots.followAnchor(this.nonGUIParams.initialTrackingAnchor, { aim: false })
+      this.camera.update(this.clock.time, 0, 0)
+    }
     this.sidebar = new ShotSidebar(this)
     this.installInput()
     this.quality.apply()
@@ -382,6 +389,8 @@ export class App {
         const vehicle = this.launchSystem.movingObjectFrameAt('virtualLaunchVehicles', 0, 0)
         overview.target.copy(vehicle.position)
         overview.position.copy(vehicle.position).add(offset)
+        // Match the spacecraft's up direction from the first camera placement.
+        overview.up.copy(vehicle.upward)
       }
       const reference = n.initialReferencePoint === 'feederRailEntrancePosition' ? origin : new THREE.Vector3()
       n.orbitControlsTarget = overview.target.sub(reference)

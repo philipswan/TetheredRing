@@ -1,3 +1,4 @@
+import { calibratedVisualScale } from '../launcher/launcherVisuals.js'
 import { solveSpaceportSizing } from '../launcher/spaceportOrbit.js'
 import { adaptiveNutContactSizing } from '../launcher/adaptiveNutEngineering.js'
 import { launchTrainOffsets } from '../launcher/launchAssemblyLayout.js'
@@ -46,6 +47,9 @@ export class ParameterStore {
     const d = this.derived
     for (const [k, v] of Object.entries(p)) {
       if (v.autoMap) d[k] = { value: v.value, units: v.units }
+    }
+    for (const key of ['launcherVisualRadiusScale', 'launcherVisualLengthScale']) {
+      if (d[key]) d[key].value = calibratedVisualScale(p[key].value, p.visualExagertion?.value ?? 80)
     }
     if (d.spaceportRendezvousEnabled?.value) {
       const sizing = solveSpaceportSizing(d)

@@ -1,4 +1,5 @@
 import { adaptiveNutBodyEnvelope, launchTrainOffsets } from './launchAssemblyLayout.js'
+import { launcherVisualScales } from './launcherVisuals.js'
 import { launchSledLayout } from './LaunchSledGeometry.js'
 import { LineSuperCurve3 } from '../curves/SuperCurves.js'
 
@@ -29,6 +30,15 @@ export function launchQueueLayout(params) {
 // Static infrastructure extends behind the moving paths; launch timing and screw phase stay unchanged.
 export function launchQueueInfrastructure(params, entranceCurve) {
   const layout = launchQueueLayout(params)
+  if (layout.count > 0) {
+    const p = key => params[key].value
+    const pivot = launchTrainOffsets(params).vehicleForward +
+      (p('launchVehicleBodyLength') + p('launchVehicleNoseconeLength')) / 2 *
+      p('launchSystemForwardScaleFactor') * p('launchVehicleScaleFactor')
+    const nutAft = adaptiveNutBodyEnvelope(params).aft * p('launchSystemForwardScaleFactor')
+    const displayedAft = pivot + (nutAft - pivot) * launcherVisualScales(params).length
+    layout.tubeLength = Math.max(layout.tubeLength, layout.queueLength - displayedAft + 10)
+  }
   if (!(layout.tubeLength > 0)) return null
   const origin = entranceCurve.getPointAt(0)
   const forward = entranceCurve.getTangentAt(0).normalize()

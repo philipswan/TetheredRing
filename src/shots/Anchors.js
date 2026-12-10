@@ -31,6 +31,7 @@ const STAGE_NAMES = {
   freeFlightPositionCurve: 'Free flight',
   launchSledBrakingCurve: 'Sled starts braking',
   fallBack: 'Falls back down the track',
+  spaceportSledAccelerationStart: 'Spaceport sled starts speed matching',
   spaceportRendezvous: 'Spaceport rendezvous at apogee',
   spaceportCaptureComplete: 'Spaceport capture complete',
   end: 'End of the path',

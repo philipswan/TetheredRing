@@ -73,6 +73,43 @@ To add a parameter:
 Engineering details records and prints `adaptiveNutMassPerMeter` in kg/m: `launcherAdaptiveNutMass` divided by the derived `adaptiveNutBodyLength`. Automatic contact sizing therefore uses the effective nut length, not the manually configured length.
 The [grappler engineering estimate](GRAPPLER_ENGINEERING.md) adds separate sampled drive/brake X-Z loads and guided-arm mass estimates, ignoring forward/backward force and without changing configured nut mass. `?preset=grapplerSubsystem` opens an isolated twin-screw view instead of the planetary scene.
 
+## Spaceport capture sled
+
+`launcher/SpaceportCaptureSled.js` reuses the launch sled's rail-wrapping body,
+rotated upside down beneath the station. A guide rail and its mounts follow the
+station arc. The cradle shares the vehicle's display scaling and hull pivot;
+the station's display lift leaves room for the inverted body and mounts.
+
+The Spaceport preset enables `spaceportFitCaptureToTrack`. Both acceleration
+magnitudes are solved together to use the whole track while keeping the same
+force in each phase: `a_empty / a_coupled = (arrival spacecraft mass + sled mass) / sled mass`.
+For available travel `D` and speed deficit `dv`, `a_coupled = dv^2 * (1 + 1/ratio) / (2D)`.
+Arrival mass includes remaining propellant after drag compensation.
+
+The actual inverted sled mesh supplies front/rear bounds, including display
+exaggeration, its offset about the hull pivot, curved-track projection and heading
+yaw. Those bounds reserve space at each end; both motion distances exactly fill
+the remaining travel. This explicit fit mode intentionally lets display bounds
+set capture timing. Engineering and trajectory sizing elsewhere still ignore
+visual exaggeration. Disabling it enables the manual capture-acceleration input.
+The station remains infinitely massive and on its prescribed circular orbit.
+With the default 110 km station and the approximately 15.75 km displayed sled,
+the fitted travel is 94.248 km. At current arrival masses the empty/coupled
+accelerations are 81.884 / 5.6727 m/s2, with durations 12.212 / 176.283 seconds.
+The ratio stays 14.4347:1 and the force is the same 163.768 kN in both phases.
+Whole-mesh browser checks leave approximately 1.18 m at the leading end initially
+and 0.98 m at the trailing end at completion; the reserves include curved-track
+and heading effects. Both phases, replay, and later orbits stay within the rail.
+The timeline includes the start of sled speed matching. During capture and subsequent
+orbits the sled follows the same analytic mission state as the vehicle. Coupling state
+and position are derived from simulation time, so arbitrary seeking and rewind
+work without attachment history. The vehicle's physical trajectory is preserved.
+
+Validation: `tests/launcher/spaceportCaptureSled.test.mjs` covers scale-dependent
+cradle alignment and continuous capture. `tests/browser/spaceportCaptureSled.steps.mjs`
+checks alignment against the actual rendered hull, capture completion, rewind,
+and two-hour persistence in the Spaceport preset.
+
 ## Simulated time and determinism
 
 `SimClock` is the only source of time.
@@ -120,6 +157,9 @@ The ring is designed on a sphere of the planet's equatorial radius (`commonRingV
   - At each tether, `RingAssembly.ringForcesAt` finds the pull that cancels gravity and that load. It then turns the tether's vertical plane about the local vertical (up to about 0.4 degrees for the default ring) so that the plane holds the whole pull.
   - `balancedPointBxAvePercent` (in `tethers.js`) finds the anchor placement at which the two staggered tether types give that pull, keeping `tetherPointBxDeltaPercent`.
   - Tethers whose designs are within `TETHER_DESIGN_STEP` share geometry.
+- **Shared tether forks.** `src/tethers/forkedTether.js` generates the branches for ring tethers, launcher mooring lines and elevated-tube suspension. The catenary and stress models remain with their owners. Each end independently selects attachment curves, fork depth and fork positions; full-detail leaves terminate at exact samples of those curves. Fork junctions conserve cross-sectional area. Merged LOD branches carry their represented strand counts.
+- **Tube suspension.** `TubeSuspension` connects a ring-mounted elevated evacuated tube to all stationary-ring centerline curves, including the ring offsets, stack spacing and planet transform. Trunk spacing is proportional to the local cable length (`launcherSuspensionSpacingPerLength`, capped by `launcherSuspensionTetherSpacing`), so trunks crowd together - and their narrower fans fork less - as the tube climbs towards the ring. Each fan spans from the previous trunk to the next, with attachments at `launcherSuspensionAttachmentSpacing` on each end (and on each stationary ring). Two overlapping networks cover the tube; partial end fans are clipped rather than repeating attachment points. PixelLOD builds forks lazily, keeps vertices relative to each station, and releases geometry on launcher updates. `showSuspensionTethers` controls visibility; the Launcher controls set the spacing ratio, spacing cap, attachment spacing and root radius. This is suspension geometry, not a new structural load-sizing calculation. `?preset=newZealandLauncher` selects the corrected Ruapehu site, and the launcher's siting iterates the trajectory plane so that the ring passes directly above the tube's upper end (see `LaunchTrajectoryUtils`).
+- **Tube stabilization.** `TubeStabilization` runs catenary tethers (like the ring's tethers) from ground anchors on the left and right of the elevated evacuated tube up to it, at `launcherStabilizationTetherSlope` above horizontal (about 60 degrees). Station spacing and forking are again roughly proportional to the local tether length. Anchors sit on the planet's fixed ground data and re-sample as it streams in (piggybacking on `MooringCables.refreshSome`). The lines are drawn fainter than the suspension cables: thinner, with their coverage measured against the suspension trunks' diameter. `showStabilizationTethers` controls visibility; the pure geometry lives in `src/launcher/stabilizationTethers.js`.
 - **Roots.** The tether geometry stops at the first fork. Below it, each tether's root (`src/ring/TetherRoots.js`) follows its trunk's catenary of constant stress down until it meets the rendered terrain under it: mountains or sea floor. Below sea level the tether is buoyed up by the water, so it hangs as a flatter catenary (`seaWaterDensity`). The roots are re-checked a few per frame as terrain tiles stream in. A tether under tension cannot hang below its catenary's lowest point; any root whose ground is deeper than that ends there (`TetherRoots.unreachable`).
 - **Camera placement.** Presets whose camera positions were recorded against the old sphere-height ring set `nonGUIParams.cameraAtRingHeight`. The camera and its target are moved as the ring moved.
 
@@ -432,3 +472,54 @@ Where the mass-driver tube's centre is below sea level, `src/launcher/MooringCab
 `ui/ChartControls.js` provides the searchable curve picker, pointer/keyboard range handles, a draggable header and eight resize handles. Layout edits use `chartModel.editChartRect` to keep the chart within the scene frame, then update the persisted percentage parameters. All chart parameters live under Controls → Chart, including layout percentages and opacity; no options are added to the shot sidebar. DOM controls follow the rendered chart through letterboxing and are excluded from captures. Chart controls update the live preview. The explicit **Apply chart settings to shot** action calls `ShotController.applyChartSettingsToShot`, which copies only chart parameters into the current shot and schedules a recovery autosave. Camera keyframe edits leave chart settings unchanged. `syncShotFromApp` preserves the applied chart parameters during Save, export and render setup, so an unapplied preview cannot silently overwrite them. Existing curve parameter keys are retained, and missing chart settings in older shots reset to the preset when switching projects. Additional imported telemetry curves also appear in the picker, with hidden names persisted in `chartHiddenCurves`.
 
 `launcher/grapplerTelemetry.js` samples launch 0 through `virtualAdaptiveNut.grapplerStateAt`, the same calculation used to place the grapplers. Sampling is lazy, bounded to 1,601 samples per window and refreshed when engineering settings or the time window change. Curves show the percentage engaged and the first grappler’s angle and physical lift/radial travel. The time axis follows launch 0’s adjusted clock, not video seconds.
+
+### Master visual exaggeration and entrance clearance
+
+Rendering's `visualExagertion` control runs from 1X to 100X. The configured
+`launcherVisualRadiusScale` and `launcherVisualLengthScale` are reference scales
+at 80X. ParameterStore derives each effective scale as
+`1 + (reference - 1) * (visualExagertion - 1) / 79`; 1X restores physical scale
+and 80X preserves the preset's existing appearance. The Spaceport uses 1000
+radially and 900 longitudinally at 80X. Station core, panel cross sections, and
+sled clearance follow the same effective scales. Its track length blends from physical acceleration sizing at 1X to the
+configured 110 km target at 80X; the capture fit follows the displayed sled envelope.
+
+The static entrance tube extends behind the launch origin to enclose the staged
+nut's displayed aft end, using the launch train's shared vehicle-centre pivot.
+This also applies to a single staged train (about 40.9 km of entrance extension
+for the Spaceport at 80X, versus about 10 m at 1X). Queue spacing and moving
+launch paths retain their physical coordinates and timing.
+
+Spaceport solar panels retain 12 instances at 80X and above. As displayed panel
+length decreases, their count increases inversely to preserve approximately the
+same fraction of the station covered by panels, accounting for effective
+station length (10,800 at 1X for a 110 km station). One InstancedMesh
+shares geometry and material across the array; each panel follows the track's
+local tangent. This affects rendering only.
+
+Capture-track endpoint offsets are signed relative to the flight reference
+point. At physical scale the sled lies wholly ahead of that point, so the rear
+offset is negative and the reference finishes beyond the track end while the
+sled body remains on the track. Clamping this offset to zero leaves a 30.25 m
+gap in the Spaceport preset. Curvature bounds use the appropriate radial bound
+for the sign of each offset; conservative heading clearance remains in place.
+
+At 1X, displayed-track fitting now sizes the physical station from the capture
+acceleration setting (80 m/s2 in the preset), the arrival mass, and the same
+force applied to the empty sled. Required length is the sum of both acceleration
+distances and the signed physical sled endpoint offsets. Effective length blends
+linearly from that requirement to the configured station length at 80X, then
+stays at the configured length through 100X. Capture acceleration is recomputed
+from the blended length and displayed sled envelope, preserving equal force and
+both endpoint fits. `spaceportEffectiveStationLength` reports the resulting
+length; the configured length remains the 80X target. Panel count also follows
+effective station length to preserve spacing on the shorter physical station.
+
+The Spaceport camera starts with an analytic `initialTrackingAnchor` for launch
+vehicle zero, full follow, and spacecraft-frame tracking. The initial target and
+camera up are placed from that spacecraft frame. App initialization attaches the
+anchor and seeds tracking before the first animation frame, with no aim, approach,
+or capture tween. Startup does not wait for rendered-object discovery or a
+simulated number-key action. The browser startup test uses
+`spaceportStartupCamera.init.js` with the smoke harness's `--init` argument to
+capture the pre-animation lock and check the first camera updates for rotation.

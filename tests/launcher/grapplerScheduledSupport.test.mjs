@@ -9,16 +9,19 @@ import { sampleGrapplerPeakForce } from '../../src/launcher/grapplerForceScale.j
 
 test('a run that ends off-thread retains earlier grips when no permanent lattice handover exists', () => {
   const plan = new GrapplerLatticePlan(time => Array.from({ length: 4 }, () => ({
-    phase: 0.5, rate: 0, n: 2, engageable: time >= 0.2 && time < 1.6,
-  })), 2, { holdLimit: 0.3, switchoverTime: 0.2, fastestDrift: 4 })
+    phase: 0.5, rate: 0, n: 2, engageable: time >= 0.2 && time < 16,
+  })), 20, { holdLimit: 0.3, switchoverTime: 0.2, fastestDrift: 4 })
+  let horizonAttempts = 0
+  plan.onProgress = label => { if (label === 'Linking grips') horizonAttempts++ }
   const low = plan.lowSpeed
+  assert.equal(horizonAttempts, 1, 'an impossible permanent handover must not retry shorter horizons')
   assert.equal(low.handover, plan.lastStep + 1)
   assert.ok(low.grips.flat().length > 0, 'valid low-speed grips must survive the failed handover search')
   assert.ok(low.guarantee[30] > 0)
   assert.equal(low.guarantee[plan.lastStep], 0, 'support can end when the nut leaves the thread')
   const g = { threadStarts: 2, phase: () => 0.5, alpha: 0, rotationRate: 0 }
   assert.ok(Array.from({ length: 4 }, (_, i) => plan.pose(i, 1, g)).some(pose => pose.attached))
-  assert.ok(Array.from({ length: 4 }, (_, i) => plan.pose(i, 2, g)).every(pose => !pose.attached))
+  assert.ok(Array.from({ length: 4 }, (_, i) => plan.pose(i, 20, g)).every(pose => !pose.attached))
   for (let k = 0; k <= plan.lastStep; k++) {
     const attached = Array.from({ length: 4 }, (_, i) => plan.flightAt(i, k)).filter(flight => flight !== null).length
     assert.ok(attached >= low.guarantee[k], `support guarantee exceeded actual grips at step ${k}`)

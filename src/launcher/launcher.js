@@ -39,6 +39,8 @@ import { LaunchVehicleGlow } from './LaunchVehicleGlow.js'
 import { splitPositions, withRelativeToEye } from '../scene/relativeToEye.js'
 import { track } from '../core/PendingWork.js'
 import { MooringCables } from './MooringCables.js'
+import { TubeSuspension } from './TubeSuspension.js'
+import { TubeStabilization } from './TubeStabilization.js'
 
 //import { arrow } from '../ring/markers.js'
 //import { FrontSide } from 'three'
@@ -177,6 +179,10 @@ export class launcher {
   // Rebuilds the trajectory curves, the reference frames and every virtual object. Safe to call on its
   // own (main.js's parameter sweep does): existing models are released first.
   updateReferenceFrames(dParamWithUnits, timeSinceStart, planetCoordSys, planetSpec, tetheredRingRefCoordSys, mainRingCurve, crv, specs, genLauncherKMLFile, kmlFile) {
+    this.tubeSuspension?.dispose()
+    this.tubeSuspension = null
+    this.tubeStabilization?.dispose()
+    this.tubeStabilization = null
     this.spaceportStation?.dispose()
     this.spaceportStation = null
     this.spaceportMission = null
@@ -956,7 +962,8 @@ export class launcher {
     }
     if (className === 'virtualLaunchVehicles' && this.spaceportMission) {
       const rendezvous = this.spaceportReleaseTime + this.spaceportMission.apogeeTime
-      stages.push({name: 'spaceportRendezvous', deltaT: rendezvous},
+      stages.push({name: 'spaceportSledAccelerationStart', deltaT: this.spaceportReleaseTime + this.spaceportMission.sledAccelerationStartTime},
+        {name: 'spaceportRendezvous', deltaT: rendezvous},
         {name: 'spaceportCaptureComplete', deltaT: rendezvous + this.spaceportMission.captureDuration})
     }
     stages.push({ name: 'end', deltaT: t })
@@ -966,6 +973,10 @@ export class launcher {
 
   update(dParamWithUnits, timeSinceStart, planetCoordSys, planetSpec, tetheredRingRefCoordSys, mainRingCurve, crv, specs, genLauncherKMLFile, kmlFile) {
 
+    this.tubeSuspension?.dispose()
+    this.tubeSuspension = null
+    this.tubeStabilization?.dispose()
+    this.tubeStabilization = null
     this.stashingFacility?.dispose()
     this.stashingFacility = null
     this.versionNumber++
@@ -1027,6 +1038,21 @@ export class launcher {
     }
 
     // Update launch trajectory markers
+    if (massDriverMode && dParamWithUnits.showSuspensionTethers.value && dParamWithUnits.showMassDriverTube.value &&
+      dParamWithUnits.launcherLocationMode.value === 0 && !this.animateElevatedEvacuatedTubeDeployment && this.evacuatedTubeCurve) {
+      planetCoordSys.updateWorldMatrix(true, false)
+      tetheredRingRefCoordSys.updateWorldMatrix(true, false)
+      const ringToPlanet = planetCoordSys.matrixWorld.clone().invert().multiply(tetheredRingRefCoordSys.matrixWorld)
+      this.tubeSuspension = new TubeSuspension({ params: dParamWithUnits, tubeCurve: this.evacuatedTubeCurve,
+        mainRingCurve, crv, ringToPlanet, parent: planetCoordSys, tubeRadius: this.tubeModelObject.radius * this.tubeModelObject.visualRadiusScale })
+    }
+    if (massDriverMode && dParamWithUnits.showStabilizationTethers.value && dParamWithUnits.showMassDriverTube.value &&
+      dParamWithUnits.launcherLocationMode.value === 0 && !this.animateElevatedEvacuatedTubeDeployment && this.evacuatedTubeCurve) {
+      this.tubeStabilization = new TubeStabilization({ params: dParamWithUnits, tubeCurve: this.evacuatedTubeCurve,
+        parent: planetCoordSys, tubeRadius: this.tubeModelObject.radius * this.tubeModelObject.visualRadiusScale,
+        ellipsoid: planetSpec.ellipsoid, getSampler: () => this.tubeModelObject.sampleTerrainHeight })
+    }
+
     const showMarkers = dParamWithUnits['showLaunchTrajectory'].value && dParamWithUnits['showMarkers'].value
     ;[this.launchTrajectoryWhiteMarker, this.launchTrajectoryRedMarker, this.launchTrajectoryGreenMarker, this.launchTrajectoryBlueMarker,
       this.launchTrajectoryOrangeMarker, this.launchTrajectoryMarker5, this.launchTrajectoryMarker6].forEach(marker => { marker.visible = showMarkers })

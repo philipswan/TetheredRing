@@ -361,3 +361,27 @@ the existing scheduling behavior.
 playback. The background-build browser test now requires attached displayed pads,
 positive acceleration support, and nonzero peak/chart forces in addition to
 worker/main-thread agreement. Matching two zero-force traces is no longer enough.
+
+Verification follow-up (2026-11-22): 47 targeted planner, playback, force, and worker
+tests passed, including the long-horizon no-handover regression. The full 704-slot
+browser check did not complete within its five-minute limit: at 303 seconds it
+was still linking layer 341 / 704, with no worker error and an advancing UI
+heartbeat. This is a failed completion/time-limit check, not confirmation of the
+full-size plan's engagement or force history. Those remain unverified at 704 slots.
+
+Quarter-mass follow-up (2026-11-22): reducing the spacecraft dry, payload, and
+propellant masses to 25% (27,939.74 kg total to 6,984.94 kg), while keeping sled
+and nut mass unchanged and auto-sizing enabled, reduced the nut from 219.71 m /
+704 grapplers to 101.48 m / 326 grapplers. The browser build completed within the
+five-minute bound, observed ready at approximately 235 seconds. Acceleration
+samples at 20, 60, 100, and 137.42 seconds had 89, 294, 313, and 315 engaged slots.
+The peak force was positive (1,048,211 N), chart history was nonzero, pads released
+after screw exit, and random seeking was deterministic. The test restored the
+original three mass inputs, sequencing mode, 219.71 m nut length, and 704-grappler
+count and asserted exact agreement with its baseline. Project mass defaults were
+not changed. This passes the reduced-mass case; it does not replace the earlier
+full-mass timeout result.
+
+```sh
+node scripts/smoke.mjs --url-params preset=grapplerSubsystem --wait 1 --steps tests/launcher/grapplerReducedMass.steps.mjs --out smoke-grappler-quarter-mass.png
+```

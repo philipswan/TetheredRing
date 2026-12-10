@@ -4,6 +4,7 @@ import { PixelLOD } from '../scene/PixelLOD.js'
 import { StructureLines } from '../scene/structureLines.js'
 import { Highlights } from '../scene/Highlights.js'
 import { catenaryPoints } from './catenary.js'
+import { curveForkTree, forkedTether } from '../tethers/forkedTether.js'
 
 // Mooring cables for one tube segment. Where the mass-driver tube runs under the sea it is buoyant
 // and held down by cables to the sea floor, in inverted Vs so that they also resist sideways
@@ -200,27 +201,16 @@ export class MooringCables {
     const up = apex.clone().add(anchor).normalize() // local vertical (geocentric is close enough here)
     // The leg's catenary to the apex, from the anchor (t = 0) to the tube (t = 1); forks at t = 1 - 2^-j.
     const path = catenaryPoints(apex, anchor, up, this.shape, segments)
-    const offsets = attachments.map(a => a.clone().sub(apex))
-    const out = []
-    // A branch holding attachments [first, first + size), from its fork at point `from` (where it is
-    // `base` off the catenary), heading for their middle; it forks again halfway along the rest.
-    const grow = (first, size, from, base, level) => {
-      const target = new THREE.Vector3()
-      for (let k = first; k < first + size; k++) target.add(offsets[k])
-      target.divideScalar(size)
-      const to = size > 1 ? segments - (segments - from) / 2 : segments
-      const at = (i) => _p.copy(base).lerp(target, (i - from) / (segments - from))
-      const points = []
-      for (let i = from; i <= to; i++) points.push(this.toLocal(path[i].clone().add(at(i)), new THREE.Vector3()))
-      out.push({ points, radius: this.cableRadius * Math.SQRT1_2 ** level })
-      if (size > 1) {
-        const fork = at(to).clone()
-        grow(first, size / 2, to, fork, level + 1)
-        grow(first + size / 2, size / 2, to, fork, level + 1)
-      }
-    }
-    grow(0, 2 ** levels, 0, new THREE.Vector3(), 0)
-    return out
+    const curve = { getPointAt: u => attachments[Math.min(attachments.length - 1, Math.floor(u * attachments.length))].clone() }
+    const tree = curveForkTree({ curves: [curve], levels })
+    return forkedTether({
+      path: t => {
+        const x = t * segments, i = Math.min(segments - 1, Math.floor(x))
+        return path[i].clone().lerp(path[i + 1], x - i)
+      },
+      end: { tree }, segments,
+      project: p => this.toLocal(p, new THREE.Vector3()),
+    }).map(branch => ({ ...branch, radius: this.cableRadius * Math.sqrt(branch.fraction) }))
   }
 
   clear() {

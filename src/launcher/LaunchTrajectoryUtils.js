@@ -33,9 +33,10 @@ export function defineTrajectoryCurvesParametersHaveChanged() {
   return function (dParamWithUnits, previousValues) {
     let changed = false;
     const paramsToCheck = [
-      'spaceportRendezvousEnabled', 'spaceportApogeeAltitude', 'spaceportVelocityDeficit', 'spaceportStationLength', 'spaceportCaptureAcceleration',
+      'spaceportRendezvousEnabled', 'spaceportApogeeAltitude', 'spaceportVelocityDeficit', 'spaceportStationLength', 'spaceportCaptureAcceleration', 'spaceportFitCaptureToTrack',
       'launcherFeederRailLength',
       'launcherStagedLaunches',
+      'launcherVisualLengthScale',
       'launchVehicleForwardsOffset',
       'launchVehicleScaleFactor',
       'launcherMassDriver1InitialVelocity',
@@ -92,6 +93,14 @@ export function defineTrajectoryCurvesParametersHaveChanged() {
       'launchTrajectorySelector',
       'showStarshipIFT6Telemetry',
     ]
+    // Station display geometry must refresh with the sled envelope. In fit
+    // mode these settings also determine the available capture travel. Other
+    // presets also refresh the entrance extension when displayed length changes.
+    if (dParamWithUnits.spaceportRendezvousEnabled?.value) {
+      paramsToCheck.push('launcherVisualRadiusScale',
+        'launchSystemRightwardScaleFactor', 'launchSystemUpwardScaleFactor',
+        'launchVehicleSidewaysOffset', 'launchVehicleUpwardsOffset')
+    }
     for (const param of paramsToCheck) {
       const newValue = dParamWithUnits[param]?.value
       if (previousValues.has(param)) {
@@ -363,25 +372,50 @@ export function defineUpdateTrajectoryCurves () {
     // Convert the angle relative to the center of the Earth to an angle relative to the center of the ring 
 
     // The evacuated tube entrance and evacuated tube exit are both directly under points on the ring.
-    // Calculate half of the straight-line distance between those two points. 
-    const straightLineHalfDistance = Math.sin(evacuatedTubeDownrangeAngle/2) * (this.planetRadius + crv.currentMainRingAltitude)
-    // Now convert that distance into an angle around the ring and multiply the angle by two.
-    const evacuatedTubeRingAngle = Math.asin(Math.min(0.5, straightLineHalfDistance / crv.mainRingRadius)) * 2
-
-    // Next find the poisition on the ring's curve that's directly above the evacuated tube's exit position (note: assumes the ring is a perfect circle)
+    // The ring's curve is generally not a perfect circle, so rather than converting the downrange angle
+    // into a ring angle analytically, search the actual ring curve for the parameter whose point,
+    // projected down to the tube-exit altitude, is the trajectory's downrange angle away from the tube's
+    // entrance. That places the ring directly above the upper end of the elevated evacuated tube.
     let evacuatedTubeExitPosition
+    let exitNearest = null
     if (dParamWithUnits['launcherLocationMode'].value==0) {
-      const evacuatedTubeExitPositionAroundRing = (1 + evacuatedTubeEntrancePositionAroundRing - evacuatedTubeRingAngle / (2*Math.PI)) % 1
-      if (isNaN(evacuatedTubeExitPositionAroundRing)) {
-        console.log('Nan Error')
+      const exitBelowRing = (positionAroundRing) => {
+        const onRing = planetCoordSys.worldToLocal(tetheredRingRefCoordSys.localToWorld(mainRingCurve.getPoint((positionAroundRing % 1 + 1) % 1)))
+        const geo = tram.ecefToGeodetic(onRing.x, onRing.y, onRing.z, planetSpec.ellipsoid)
+        const ecef = tram.geodeticToECEF(geo.lat, geo.lon, launcherEvacuatedTubeExitAltitude, planetSpec.ellipsoid)
+        return new THREE.Vector3(ecef.x, ecef.y, ecef.z)
       }
-      const evacuatedTubeExitPositionInRingRefCoordSys = mainRingCurve.getPoint(evacuatedTubeExitPositionAroundRing)
-      // Convert this position into the planet's coordinate system, then move it to the tube-exit altitude
-      // directly below the ring. (The old code scaled by (R+alt)/(R+alt) = 1, leaving it at ring altitude.)
-      const exitOnRing = planetCoordSys.worldToLocal(tetheredRingRefCoordSys.localToWorld(evacuatedTubeExitPositionInRingRefCoordSys.clone()))
-      const exitGeodetic = tram.ecefToGeodetic(exitOnRing.x, exitOnRing.y, exitOnRing.z, planetSpec.ellipsoid)
-      const exitECEF = tram.geodeticToECEF(exitGeodetic.lat, exitGeodetic.lon, launcherEvacuatedTubeExitAltitude, planetSpec.ellipsoid)
-      evacuatedTubeExitPosition = new THREE.Vector3(exitECEF.x, exitECEF.y, exitECEF.z)
+      const entranceDirection = evacuatedTubeEntrancePosition.clone().normalize()
+      const downrangeAngleAt = (delta) => exitBelowRing(evacuatedTubeEntrancePositionAroundRing - delta).normalize().angleTo(entranceDirection)
+      // Downrange is towards decreasing ring parameter (the ring-angle was subtracted here before). Bisect
+      // within the near half of the ring; a tube that would outreach it is clamped there, as before.
+      let lo = 0, hi = 0.25
+      while (hi < 0.5 && downrangeAngleAt(hi) < evacuatedTubeDownrangeAngle) hi = Math.min(0.5, hi + 0.125)
+      if (downrangeAngleAt(hi) >= evacuatedTubeDownrangeAngle) {
+        for (let i = 0; i < 60; i++) {
+          const mid = (lo + hi) / 2
+          if (downrangeAngleAt(mid) < evacuatedTubeDownrangeAngle) lo = mid; else hi = mid
+        }
+      }
+      evacuatedTubeExitPosition = exitBelowRing(evacuatedTubeEntrancePositionAroundRing - (lo + hi) / 2)
+
+      // For the siting refinement below: the projected exit point nearest a predicted tube end.
+      exitNearest = (target) => {
+        const direction = target.clone().normalize()
+        const angleFor = u => exitBelowRing(u).normalize().angleTo(direction)
+        let bestU = 0, bestAngle = Infinity
+        const samples = 2048
+        for (let i = 0; i < samples; i++) {
+          const angle = angleFor(i / samples)
+          if (angle < bestAngle) { bestAngle = angle; bestU = i / samples }
+        }
+        let a = bestU - 1 / samples, b = bestU + 1 / samples
+        for (let i = 0; i < 50; i++) {
+          const x = a + (b - a) / 3, y = b - (b - a) / 3
+          if (angleFor(x) < angleFor(y)) b = y; else a = x
+        }
+        return exitBelowRing((a + b) / 2)
+      }
     }
     else if (dParamWithUnits['launcherLocationMode'].value==1) {
       // ToDo: Using a hardcoded value of 1000 m here is a bit hacky. Improve.
@@ -391,31 +425,62 @@ export function defineUpdateTrajectoryCurves () {
       console.error('Invalid launcherLocationMode')
     }
 
-    // Generate an axis of rotation to define the curvatures of the mass driver and the ramp
-    this.axisOfRotation = new THREE.Vector3().crossVectors(evacuatedTubeEntrancePosition, evacuatedTubeExitPosition.clone().sub(evacuatedTubeEntrancePosition)).normalize()
-    if (dParamWithUnits['launcherLocationMode'].value==0) {
-      if (dParamWithUnits['finalLocationRingCenterLatitude'].value<0) {
-        this.axisOfRotation.negate()
-      }
-    }
-
-    // Solve siting with the full planetary rotation vector. Rigidly adjust the entry frame so the
+    // Generate an axis of rotation to define the curvatures of the mass driver and the ramp, and solve
+    // the ramp's siting with the full planetary rotation vector. Rigidly adjust the entry frame so the
     // slightly non-planar eased ramp still ends at the configured geodetic exit position.
     const planetaryOmega = new THREE.Vector3(0, 2 * Math.PI / planetSpec.lengthOfSiderealDay, 0)
-    rampOptions.omega = this.axisOfRotation.dot(planetaryOmega)
-    rampOptions.radius = this.planetRadius + launcherMassDriverAltitude
-    rampOptions.exitRadius = evacuatedTubeEntrancePosition.length()
-    const entryRadial = evacuatedTubeEntrancePosition.clone().normalize().applyAxisAngle(this.axisOfRotation, -rampProfile.downrangeAngle)
-    for (let i = 0; i < 5; i++) {
-      const entryTangent = new THREE.Vector3().crossVectors(this.axisOfRotation, entryRadial)
-      rampOptions.rotation = [planetaryOmega.dot(entryRadial), planetaryOmega.dot(entryTangent), planetaryOmega.dot(this.axisOfRotation)]
-      rampProfile = designRamp(rampOptions)
-      const end = rampProfile.samples.at(-1)
-      const endDirection = entryRadial.clone().multiplyScalar(end.px).addScaledVector(entryTangent, end.py).addScaledVector(this.axisOfRotation, end.pz).normalize()
-      const correction = new THREE.Quaternion().setFromUnitVectors(endDirection, evacuatedTubeEntrancePosition.clone().normalize())
-      entryRadial.applyQuaternion(correction)
-      this.axisOfRotation.applyQuaternion(correction)
-      if (correction.angleTo(new THREE.Quaternion()) < 1e-11) break
+    let entryRadial
+    const orientAndSolveRamp = () => {
+      this.axisOfRotation = new THREE.Vector3().crossVectors(evacuatedTubeEntrancePosition, evacuatedTubeExitPosition.clone().sub(evacuatedTubeEntrancePosition)).normalize()
+      if (dParamWithUnits['launcherLocationMode'].value==0) {
+        if (dParamWithUnits['finalLocationRingCenterLatitude'].value<0) {
+          this.axisOfRotation.negate()
+        }
+      }
+      rampOptions.omega = this.axisOfRotation.dot(planetaryOmega)
+      rampOptions.radius = this.planetRadius + launcherMassDriverAltitude
+      rampOptions.exitRadius = evacuatedTubeEntrancePosition.length()
+      entryRadial = evacuatedTubeEntrancePosition.clone().normalize().applyAxisAngle(this.axisOfRotation, -rampProfile.downrangeAngle)
+      for (let i = 0; i < 5; i++) {
+        const entryTangent = new THREE.Vector3().crossVectors(this.axisOfRotation, entryRadial)
+        rampOptions.rotation = [planetaryOmega.dot(entryRadial), planetaryOmega.dot(entryTangent), planetaryOmega.dot(this.axisOfRotation)]
+        rampProfile = designRamp(rampOptions)
+        const end = rampProfile.samples.at(-1)
+        const endDirection = entryRadial.clone().multiplyScalar(end.px).addScaledVector(entryTangent, end.py).addScaledVector(this.axisOfRotation, end.pz).normalize()
+        const correction = new THREE.Quaternion().setFromUnitVectors(endDirection, evacuatedTubeEntrancePosition.clone().normalize())
+        entryRadial.applyQuaternion(correction)
+        this.axisOfRotation.applyQuaternion(correction)
+        if (correction.angleTo(new THREE.Quaternion()) < 1e-11) break
+      }
+    }
+    orientAndSolveRamp()
+    // The rough 2-D downrange estimate above (a due-east launch, ignoring the ramp's losses) leaves the
+    // real tube's upper end hundreds of metres from the point below the ring. Predict the tube's upper
+    // end over the rotating planet from the solved ramp's actual exit state (the same Kepler propagation
+    // that generates the tube's control points), and move the aiming point - and with it the trajectory
+    // plane - by the prediction's miss, so the tube's upper end itself lands directly below the ring.
+    // (The aim must carry this bias: the trajectory bends sideways out of the aiming plane over the
+    // rotating planet, so aiming at the ring itself would always miss it by that bend.)
+    if (exitNearest && evacuatedTubeEntrancePosition.length() < evacuatedTubeExitR) {
+      for (let pass = 0; pass < 3; pass++) {
+        const entryTangent = new THREE.Vector3().crossVectors(this.axisOfRotation, entryRadial)
+        const end = rampProfile.samples.at(-1)
+        const R0Ramp = entryRadial.clone().multiplyScalar(end.px).addScaledVector(entryTangent, end.py).addScaledVector(this.axisOfRotation, end.pz)
+        const V0Ramp = entryRadial.clone().multiplyScalar(end.vx).addScaledVector(entryTangent, end.vy).addScaledVector(this.axisOfRotation, end.vz)
+          .add(planetaryOmega.clone().cross(R0Ramp))
+        let tStep = 0.1, tubeTime = 0, RV = null
+        for (let timeOut = 0; (Math.abs(tStep) > 0.0001) && (tubeTime < launcherCoastTime) && (timeOut < 10000); tubeTime += tStep, timeOut++) {
+          RV = this.RV_from_R0V0Aandt(R0Ramp, V0Ramp, acceleration, tubeTime)
+          if ((RV.R.length() < evacuatedTubeExitR) ^ (tStep > 0)) tStep = -tStep / 2
+        }
+        const tubeEnd = RV.R.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -planetaryOmega.y * tubeTime)
+        const ringExit = exitNearest(tubeEnd)
+        const up = tubeEnd.clone().normalize()
+        const mismatch = ringExit.clone().sub(tubeEnd)
+        mismatch.addScaledVector(up, -mismatch.dot(up))   // the horizontal miss
+        evacuatedTubeExitPosition.add(mismatch)
+        orientAndSolveRamp()
+      }
     }
     this.totalLengthOfLaunchSystem += rampProfile.length - this.launcherRampLength
     this.rampProfile = rampProfile
