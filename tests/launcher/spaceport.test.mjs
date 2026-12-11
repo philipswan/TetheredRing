@@ -36,7 +36,7 @@ test('Chimborazo launch reaches 300 km, supports manual 80 m/s2 capture on a 110
   assert.equal(d.showAdaptiveNuts.value, true)
   assert.equal(d.numVirtualAdaptiveNuts.value, 1)
   assert.equal(d.launcherVisualRadiusScale.value, 1000)
-  assert.equal(d.launchVehicleShowCrew.value, false)
+  assert.equal(d.showLaunchVehicleCrew.value, false)
   assert.equal(d.adaptiveNutAutoSize.value, false)
   assert.equal(d.adaptiveNutBodyLength.value, d.launchVehicleBodyLength.value + d.launchVehicleNoseconeLength.value)
   assert.equal(d.adaptiveNutGrapplerLength.value, d.adaptiveNutBodyLength.value)
@@ -99,14 +99,17 @@ test('Chimborazo launch reaches 300 km, supports manual 80 m/s2 capture on a 110
   assert.ok(mission.captureDistance < mission.stationLength)
   assert.equal(scene.spaceportOverviewCamera, true)
 
-  // Changing either display scale must leave all derived engineering values alone.
+  // Changing either display scale must leave all derived engineering values alone. Camera ranges are
+  // display values: they follow the rendered scale (see ParameterStore.derive), like the visual scales.
   params.launcherVisualRadiusScale.value = 10
   params.launcherVisualLengthScale.value = 7
   const other = new ParameterStore(params).derived
   for (const key of Object.keys(d)) {
-    if (key.startsWith('launcherVisual')) continue
+    if (key.startsWith('launcherVisual') || key.endsWith('CameraRange')) continue
     assert.deepEqual(other[key], d[key], `Visual scale altered ${key}`)
   }
+  assert.equal(other.massDriverCameraRange.value, params.massDriverCameraRange.value * 10)
+  assert.equal(other.launchSledCameraRange.value, params.launchSledCameraRange.value * 10)
   assert.throws(() => createSpaceportMission({position: ramp.position, velocity: ramp.velocity,
     mu, omega: 0, deficit: 1000, stationLength: 50000, acceleration: 5, spacecraftMass: 27000, sledMass: 2000}), /too short/)
 })

@@ -16,6 +16,7 @@ const mission = createSpaceportMission({ position: new Vector3(0, 0, radius),
 function setup({ radiusScale = 1000, lengthScale = 900, custom = false, fitTrack = false } = {}) {
   const definitions = createParameterDefinitions()
   definitions.adaptiveNutAutoSize.value = false
+  definitions.visualExaggerationX.value = 80   // derived scales equal the "at 80X" references below
   definitions.launcherVisualRadiusScale.value = radiusScale
   definitions.launcherVisualLengthScale.value = lengthScale
   if (custom) {

@@ -1,5 +1,6 @@
-import {upgradeSpaceportAtmosphere} from './SpaceportShotUpgrade.js'
+import {upgradeSpaceportAtmosphere, upgradeVisualExaggeration} from './SpaceportShotUpgrade.js'
 import { upgradeFollowLaunchVehicleQueue } from './FollowLaunchVehicleQueue.js'
+import { applyNewZealandShotSettings } from './NewZealandShotSettings.js'
 import * as THREE from 'three'
 import {
   createShot, parseShot, serializeShot, shotDuration, sampleParameterTrack, validateShot, isWorldAnchor, sameAnchor,
@@ -1960,8 +1961,10 @@ export class ShotController {
   // Restores the parameters and simulation state the shot was made with.
   restoreStart(shot) {
     const app = this.app
+    applyNewZealandShotSettings(shot)
     upgradeFollowLaunchVehicleQueue(shot, app.presetParameters)
     upgradeSpaceportAtmosphere(shot, app.presetParameters)
+    upgradeVisualExaggeration(shot)
     const current = app.store.snapshot()
     // Older shots lack the chart's new settings. Start those from the preset, rather than
     // carrying a different project's curve selections or layout into this project.

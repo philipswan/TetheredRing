@@ -11,14 +11,14 @@ export function configureSpaceportFlight(launcher, params, planet, position, vel
   if (!params.spaceportRendezvousEnabled?.value) return
   const dryMass = params.launchVehicleEmptyMass.value + params.launchVehiclePayloadMass.value
   const physicalParams = { ...params, launcherVisualRadiusScale: { value: 1 },
-    launcherVisualLengthScale: { value: 1 }, visualExagertion: { value: 1 } }
+    launcherVisualLengthScale: { value: 1 }, visualExaggerationX: { value: 1 }, visualExaggerationR: { value: 1 } }
   const missionOptions = { position, velocity, mu: planet.gravitationalParameter,
     omega: 2 * Math.PI / planet.lengthOfSiderealDay, deficit: params.spaceportVelocityDeficit.value,
     stationLength: params.spaceportStationLength.value, acceleration: params.spaceportCaptureAcceleration.value,
     sledMass: params.launchSledMass.value, fitTrack: params.spaceportFitCaptureToTrack?.value ?? false,
     sledBounds: spaceportCaptureSledLayout(params).bounds,
     physicalSledBounds: spaceportCaptureSledLayout(physicalParams).bounds,
-    fitTrackBlend: Math.max(0, Math.min(1, ((params.visualExagertion?.value ?? 80) - 1) / 79)) }
+    fitTrackBlend: Math.max(0, Math.min(1, ((params.visualExaggerationX?.value ?? 1) - 1) / 79)) }
   const mission = createSpaceportMission({ ...missionOptions, spacecraftMass: dryMass + params.launchVehiclePropellantMass.value })
   const tubeTime = launcher.timeWithinEvacuatedTube
   const atmosphere = spaceportAtmosphere(mission, planet, params, launcher.planetRadius, tubeTime)

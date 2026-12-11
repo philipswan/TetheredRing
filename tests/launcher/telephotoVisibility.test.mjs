@@ -1,0 +1,41 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { launchTrainCameraRange } from '../../src/launcher/launcherVisuals.js'
+
+test('telephoto culling keeps a visible exaggerated train at the saved New Zealand camera distance', () => {
+  const baseRange = 2000 * 100, cameraDistance = 735637
+  const pixelsPerRadian = 720 / (2 * Math.tan(5 * Math.PI / 360))
+  assert.ok(cameraDistance > baseRange, 'old distance cutoff hides the train')
+  assert.ok(cameraDistance < launchTrainCameraRange(baseRange, pixelsPerRadian), '5 degree telephoto resolves and retains the train')
+  const limit = launchTrainCameraRange(baseRange, pixelsPerRadian)
+  assert.ok(Math.abs(pixelsPerRadian / limit - 1300 / baseRange) < 1e-12, 'pixel-size cutoff is unchanged')
+})
+
+test('wide-angle cameras retain their configured range and range controls are not mutated', () => {
+  assert.equal(launchTrainCameraRange(2000), 2000)
+  assert.equal(launchTrainCameraRange(2000, 600), 2000)
+  assert.equal(launchTrainCameraRange(2000, 2600), 4000)
+  assert.equal(launchTrainCameraRange(0, 10000), 0)
+})
+
+test('animation expands moving-train zones for zoom without expanding static hardware zones', async () => {
+  const { defineAnimate } = await import('../../src/launcher/launcherAnimate.js')
+  const { MovingVirtualObject } = await import('../../src/launcher/VirtualObject.js')
+  const makeFrame = name => ({ name, cameraRange: 200000, numZones: 1, wedges: [{ moving: [], fixed: [] }],
+    curve: { numZones: [1], startZone: [0], superCurves: [{ getStartFinishZoneIndices: (_, range) => range >= 735637 ? [0, 1] : [] }] } })
+  const movingFrame = makeFrame('train'), fixedFrame = makeFrame('hardware')
+  class Train extends MovingVirtualObject {
+    static refFrames = [movingFrame]
+    static syncToTime(_, zones) { this.modeled = zones[0] === 1 }
+  }
+  const fixed = { className: 'fixed', prototype: {}, refFrames: [fixedFrame], isVisible: true }
+  const launcher = { refFrames: [movingFrame, fixedFrame], objectClasses: [Train, fixed], glow: { update() {} }, frozenTimeSinceStart: 0, pixelsPerRadian: 1300 }
+  const animate = defineAnimate()
+  animate.call(launcher, 0, {}, 1)
+  assert.equal(Train.modeled, false)
+  launcher.pixelsPerRadian = 720 / (2 * Math.tan(5 * Math.PI / 360))
+  animate.call(launcher, 0, {}, 1)
+  assert.equal(Train.modeled, true)
+  assert.equal(fixedFrame.visibleZones[0], 0, 'static tube/screw visibility stays bounded')
+  assert.equal(movingFrame.cameraRange, 200000, 'configured world range is retained')
+})

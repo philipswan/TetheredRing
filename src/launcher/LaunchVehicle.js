@@ -122,7 +122,7 @@ export class launchVehicleModel {
       })
       : new THREE.MeshPhongMaterial({color: 0xcfd4d9})
     // Cutaway view: make the hull semi-transparent so an interior scale figure is visible.
-    const showCrew = dParamWithUnits['launchVehicleShowCrew']?.value ?? true
+    const showCrew = dParamWithUnits['showLaunchVehicleCrew']?.value ?? true
     if (showCrew) {
       launchVehicleMaterial.transparent = true
       launchVehicleMaterial.opacity = 0.35

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 export default async function ({ page }) {
   const report = await page.evaluate(async () => {
     const { app } = window.tetheredRing
-    const control = app.gui.gui.controllersRecursive().find(c => c.property === 'visualExagertion')
+    const control = app.gui.gui.controllersRecursive().find(c => c.property === 'visualExaggerationX')
     if (!control || control.parent._title !== 'Rendering') throw new Error('Missing Rendering slider')
     app.shots.pause(); app.clock.paused = true
     const report = []

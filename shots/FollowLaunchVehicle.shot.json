@@ -205,7 +205,7 @@
     "launchVehicleSpacingInSeconds": 20,
     "numVirtualLaunchVehicles": 4,
     "launchVehicleNumModels": 1,
-    "launchVehicleShowCrew": true,
+    "showLaunchVehicleCrew": true,
     "launchVehicleCrewCapsuleDiameter": 0.5,
     "launchVehicleCrewCapsuleLength": 2.2,
     "launchVehicleCrewCount": 4,

@@ -18,7 +18,7 @@ import { applyLauncherVisualScale, launchTrainVisualPivot } from '../../src/laun
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} != ${b}`)
 const params = values => {
   const p = createParameterDefinitions()
-  for (const [key, value] of Object.entries({ launchVehicleShowCrew: false, launchVehicleNumModels: 1, launchSledNumModels: 1, ...values })) p[key].value = value
+  for (const [key, value] of Object.entries({ showLaunchVehicleCrew: false, launchVehicleNumModels: 1, launchSledNumModels: 1, ...values })) p[key].value = value
   return p
 }
 
@@ -211,7 +211,7 @@ test('display scaling preserves hull-to-saddle and pocket-to-rail clearances on 
     return result.point
   }
   for (const factors of [{radius: 1, length: 1}, {radius: 1000, length: 900}]) {
-    const d = new ParameterStore(params({launcherVisualRadiusScale: factors.radius, numVirtualMassDriverRails: 1,
+    const d = new ParameterStore(params({launcherVisualRadiusScale: factors.radius, visualExaggerationX: 80, numVirtualMassDriverRails: 1,
       launchVehicleSidewaysOffset: 0.15, adaptiveNutAutoSize: false})).derived
     const layout = launchSledLayout(d), vehiclePool = [], sledPool = []
     new launchSledModel(d, new Scene(), sledPool)
@@ -266,7 +266,7 @@ test('crew retain native dimensions under uniform and nonuniform vehicle scaling
     onLoad({scene})
   })
   for (const [vehicleScale,sx,sy,sz] of [[1,1,1,1],[2,1,1,1],[1.5,2,3,4]]) {
-    const p = params({launchVehicleShowCrew:true,launchVehicleCrewCount:2,launchVehicleScaleFactor:vehicleScale,
+    const p = params({showLaunchVehicleCrew:true,launchVehicleCrewCount:2,launchVehicleScaleFactor:vehicleScale,
       launchSystemRightwardScaleFactor:sx,launchSystemForwardScaleFactor:sy,launchSystemUpwardScaleFactor:sz})
     const models = []
     new launchVehicleModel(p,new Scene(),models)

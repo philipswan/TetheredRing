@@ -1,3 +1,4 @@
+import { launchTrainCameraRange } from './launcherVisuals.js'
 import { getSpiralCoordinates } from './spiral.js'
 import { MovingVirtualObject } from './VirtualObject.js'
 import { curvePointsUpTo } from './LaunchTrajectoryUtils.js'
@@ -9,11 +10,11 @@ const DEFAULT_PIXELS_PER_RADIAN = 1300
 // frame's path reports the [start, finish] arc-length fractions that are inside the camera's sphere;
 // the matching zones of that sub-curve are marked (ranges are kept per sub-curve, so a path that
 // enters the sphere more than once is handled).
-function computeVisibleZones(refFrame, cameraPosition, visibleZones) {
+function computeVisibleZones(refFrame, cameraPosition, visibleZones, cameraRange = refFrame.cameraRange) {
   visibleZones.fill(0)
   const path = refFrame.curve
   path.superCurves.forEach((superCurve, index) => {
-    const range = superCurve.getStartFinishZoneIndices(cameraPosition, refFrame.cameraRange)
+    const range = superCurve.getStartFinishZoneIndices(cameraPosition, cameraRange)
     if (range.length !== 2) return
     const numZones = path.numZones[index]
     const startZone = path.startZone[index]
@@ -51,13 +52,14 @@ export function defineAnimate () {
       const tmp = refFrame.prevVisibleZones
       refFrame.prevVisibleZones = refFrame.visibleZones
       refFrame.visibleZones = tmp
-      computeVisibleZones(refFrame, cameraPosition, refFrame.visibleZones)
+      const classes = this.objectClasses.filter(c => c.refFrames.includes(refFrame))
+      const moving = classes.some(c => c.prototype instanceof MovingVirtualObject)
+      const cameraRange = moving ? launchTrainCameraRange(refFrame.cameraRange, this.pixelsPerRadian) : refFrame.cameraRange
+      computeVisibleZones(refFrame, cameraPosition, refFrame.visibleZones, cameraRange)
       const visible = refFrame.visibleZones
       const prevVisible = refFrame.prevVisibleZones
       const force = refFrame.forceVisibilityRefresh
       refFrame.forceVisibilityRefresh = false
-
-      const classes = this.objectClasses.filter(c => c.refFrames.includes(refFrame))
 
       // Static objects live in fixed zones: hand out / take back models only where visibility changed.
       classes.forEach(objectClass => {

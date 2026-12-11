@@ -806,6 +806,11 @@ export class App {
     this.stepRingAnimations(dt)
     this.launchTrialSweep.step()
 
+    // Use this frame's shot FOV for visibility, including the first frame after Open or a scrub.
+    // Updating only in render() leaves model culling one frame behind the camera.
+    this.transitSystem.pixelsPerRadian = this.camera3d.projectionMatrix.elements[5] * PixelLOD.viewportHeight / 2
+    if (this.launchSystem) this.launchSystem.pixelsPerRadian = this.transitSystem.pixelsPerRadian
+
     const viewerPosition = (this.enableVR ? this.cameraGroup : this.camera3d).getWorldPosition(new THREE.Vector3())
     if (this.launchSystem) this.launchSystem.animate(t, viewerPosition, this.tubeDeploymentAlpha)
     this.transitSystem.animate(t, this.ring.refCoordSys, viewerPosition, this.ring.mainRingCurve, d)

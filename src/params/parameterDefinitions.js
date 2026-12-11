@@ -261,8 +261,8 @@ export function createParameterDefinitions() {
   spaceportStationLength: {value: 110000, label: 'Station length at 80X', units: 'm', autoMap: true, min: 1000, max: 2000000, onChange: 'updateLauncher', folder: 'Launcher'},
   spaceportFitCaptureToTrack: {value: false, label: 'Fit capture to displayed track', autoMap: true, onChange: 'updateLauncher', folder: 'Launcher'},
   spaceportCaptureAcceleration: {value: 80, label: 'Capture a at 1X / manual', units: 'm/s2', autoMap: true, min: 0.1, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
-  launcherVisualRadiusScale: {value: 1, label: 'Radius scale at 80X', units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
-  launcherVisualLengthScale: {value: 1, label: 'Length scale at 80X', units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherVisualRadiusScale: {value: 80, label: 'Radius scale at 80X', units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherVisualLengthScale: {value: 80, label: 'Length scale at 80X', units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
   numLaunchesPerDay: {value: 4, units: 'launches/day', autoMap: true, min: 1, max: 10000, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   numLaunchesPerMarsTransferSeason: {value: 14*4, units: '', autoMap: true, min: 1, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},
   numberOfMarsTransferSeasons: {value: 10, units: '', autoMap: true, min: 1, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -309,7 +309,6 @@ export function createParameterDefinitions() {
   launchVehicleSpacingInSeconds: {value: 20, units: 's', autoMap: true, min: 0.1, max: 7200, onChange: 'updateLauncher', folder: 'Launcher'},
   numVirtualLaunchVehicles: {value: 1, units: '', autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleNumModels: {value: 1, units: '', autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
-  launchVehicleShowCrew: {value: true, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleCrewCapsuleDiameter: {value: 0.5, units: 'm', autoMap: true, min: 0.1, max: 3, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleCrewCapsuleLength: {value: 2.2, units: 'm', autoMap: true, min: 0.5, max: 10, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleCrewCount: {value: 4, units: '', autoMap: true, min: 0, max: 50, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -626,7 +625,8 @@ export function createParameterDefinitions() {
   moonFollowsDate: {value: true, units: '', autoMap: true, onChange: 'updatedParam', folder: 'Rendering'},
   showOcean: {value: true, units: '', autoMap: true, onChange: 'adjustOcean', folder: 'Rendering'},
   // Clouds and rain from the weather at the simulated date (see src/planet/clouds/Clouds.js).
-  visualExagertion: {value: 80, label: 'Visual exaggeration (X)', units: 'X', autoMap: true, min: 1, max: 100, step: 1, onChange: 'updateLauncher', folder: 'Rendering'},
+  visualExaggerationX: {value: 1, units: 'X', autoMap: true, min: 1, max: 1000, step: 1, onChange: 'updateLauncher', folder: 'Rendering'},   // master visual exaggeration: scales the launch system's rendered radius and length through the calibrated "at 80X" references
+  visualExaggerationR: {value: 1, units: 'X', autoMap: true, min: 1, max: 1000, step: 1, onChange: 'updateLauncher', folder: 'Rendering'},   // additional radial exaggeration on top of the master, making the rendered vehicles and tube look shorter and stubbier
   showClouds: {value: true, units: '', autoMap: true, onChange: 'adjustClouds', folder: 'Rendering'},
   // The camera readout with a Copy view link, bottom right (see src/ui/ViewStatus.js; never recorded).
   showViewStatus: {value: true, units: '', autoMap: true, onChange: 'adjustViewStatus', folder: 'Rendering'},
@@ -698,6 +698,7 @@ export function createParameterDefinitions() {
   showLaunchVehiclePointLight: {value: false, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
   showLaunchVehiclePlasma: {value: true, units: '', autoMap: true, onChange: 'adjustLaunchVehicleGlow', folder: 'Rendering'},
   showLaunchVehicleExhaust: {value: true, units: '', autoMap: true, onChange: 'adjustLaunchVehicleGlow', folder: 'Rendering'},
+  showLaunchVehicleCrew: {value: true, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},
   showObjectLabels: {value: false, units: '', autoMap: true, folder: 'Rendering'},
   showEvidenceLedgerLinks: {value: false, units: '', autoMap: true, folder: 'Rendering'},
   showMarkers: {value: false, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Rendering'},

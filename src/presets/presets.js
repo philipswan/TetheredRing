@@ -1,6 +1,7 @@
 import { EvidenceLedgerLinks } from './EvidenceLedgerLinks.js'
 import { SpaceportLauncher } from './SpaceportLauncher.js'
 import { ParameterStore } from '../params/ParameterStore.js'
+import { NEW_ZEALAND_LAUNCHER_SETTINGS } from '../shots/NewZealandShotSettings.js'
 import { launchQueueLayout } from '../launcher/launchQueue.js'
 // Scene presets. A preset sets parameter values and scene options (camera placement, which planet
 // assets to stream, lighting, ...) before the scene is built. Select one with the "Preset" dropdown
@@ -125,6 +126,7 @@ function defaultBehaviour(guidParamWithUnits, nonGUIParams) {
 }
 
 function newZealandLauncher(guidParamWithUnits, nonGUIParams) {
+  for (const [key, value] of Object.entries(NEW_ZEALAND_LAUNCHER_SETTINGS)) guidParamWithUnits[key].value = value
   // Keep the ring-mounted ramp exit east of Ruapehu's summit on the WGS84 terrain.
   // At ring fraction 0.76081 this places the exit at 39.281 S, 175.575 E.
   guidParamWithUnits.finalLocationRingCenterLatitude.value = 14.5377333444

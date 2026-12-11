@@ -6,8 +6,9 @@ import { quaternionFromFrame } from '../curves/SuperCurves.js'
 export const spaceportTrackRadius = 3500
 
 export function spaceportDisplayDimensions(params, stationLength = 110000) {
-  const exaggeration = params.visualExagertion?.value ?? 80
-  const visual = { radius: calibratedVisualScale(1000, exaggeration),
+  const exaggeration = params.visualExaggerationX?.value ?? 1
+  const radial = Math.max(1, params.visualExaggerationR?.value ?? 1)
+  const visual = { radius: calibratedVisualScale(1000, exaggeration) * radial,
     length: calibratedVisualScale(900, exaggeration) }
   const panelLength = 5000 / 900 * visual.length
   // Retain approximately the same occupied track fraction as panels shrink.

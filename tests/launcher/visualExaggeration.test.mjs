@@ -16,7 +16,7 @@ test('master exaggeration preserves 80X, restores physical dimensions, and enclo
   const entrance = new LineSuperCurve3(new Vector3(), new Vector3(0, 100, 0))
   let originalLength
   for (const exaggeration of [80, 1, 100, 80]) {
-    store.set('visualExagertion', exaggeration); store.derive()
+    store.set('visualExaggerationX', exaggeration); store.derive()
     const p = store.derived, value = key => p[key].value
     const radius = 1 + 999 * (exaggeration - 1) / 79
     const length = 1 + 899 * (exaggeration - 1) / 79
@@ -38,4 +38,29 @@ test('master exaggeration preserves 80X, restores physical dimensions, and enclo
     }
     if (exaggeration === 1) assert.ok(extension.tubeLength < 20)
   }
+})
+
+test('exaggeration works without a calibrated preset, defaults to 1X, and R only fattens the radius', () => {
+  const store = new ParameterStore(createParameterDefinitions())
+  store.derive()
+  assert.equal(store.derived.launcherVisualRadiusScale.value, 1)
+  assert.equal(store.derived.launcherVisualLengthScale.value, 1)
+  assert.equal(store.derived.launchSledCameraRange.value, store.definitions.launchSledCameraRange.value)
+  // The references default to 80 ("at 80X"), so the master acts as a direct multiplier.
+  store.set('visualExaggerationX', 40); store.derive()
+  assert.equal(store.derived.launcherVisualRadiusScale.value, 40)
+  assert.equal(store.derived.launcherVisualLengthScale.value, 40)
+  store.set('visualExaggerationR', 3); store.derive()
+  assert.equal(store.derived.launcherVisualRadiusScale.value, 120)
+  assert.equal(store.derived.launcherVisualLengthScale.value, 40)
+  // Camera ranges grow with the rendered scale, so exaggerated hardware stays modeled from afar.
+  assert.equal(store.derived.launchSledCameraRange.value, store.definitions.launchSledCameraRange.value * 120)
+  assert.equal(store.derived.massDriverCameraRange.value, store.definitions.massDriverCameraRange.value * 120)
+  assert.equal(store.derived.lauchVehicleCameraRange.value, store.definitions.lauchVehicleCameraRange.value * 120)
+  // The exaggeration runs up to 1000X.
+  store.set('visualExaggerationR', 1)
+  store.set('visualExaggerationX', 1000); store.derive()
+  assert.equal(store.derived.launcherVisualRadiusScale.value, 1000)
+  assert.equal(store.derived.launcherVisualLengthScale.value, 1000)
+  assert.equal(store.derived.vehicleInTubeCameraRange.value, store.definitions.vehicleInTubeCameraRange.value * 1000)
 })

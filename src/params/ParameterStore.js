@@ -49,7 +49,17 @@ export class ParameterStore {
       if (v.autoMap) d[k] = { value: v.value, units: v.units }
     }
     for (const key of ['launcherVisualRadiusScale', 'launcherVisualLengthScale']) {
-      if (d[key]) d[key].value = calibratedVisualScale(p[key].value, p.visualExagertion?.value ?? 80)
+      if (d[key]) d[key].value = calibratedVisualScale(p[key].value, p.visualExaggerationX?.value ?? 1)
+    }
+    // The radial exaggeration fattens the rendered hardware beyond the master (stubbier vehicles and tube).
+    if (d.launcherVisualRadiusScale) d.launcherVisualRadiusScale.value *= Math.max(1, p.visualExaggerationR?.value ?? 1)
+    // Exaggerated hardware should be modeled (and level-of-detail switched) from proportionally
+    // farther away: the camera ranges grow with the rendered scale.
+    const visualReach = Math.max(1, d.launcherVisualRadiusScale?.value ?? 1, d.launcherVisualLengthScale?.value ?? 1)
+    if (visualReach > 1) {
+      for (const key of ['massDriverCameraRange', 'launchSledCameraRange', 'vehicleInTubeCameraRange', 'lauchVehicleCameraRange']) {
+        if (d[key]) d[key].value *= visualReach
+      }
     }
     if (d.spaceportRendezvousEnabled?.value) {
       const sizing = solveSpaceportSizing(d)

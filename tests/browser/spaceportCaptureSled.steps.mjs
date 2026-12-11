@@ -12,7 +12,7 @@ export default async function ({ page, screenshot }) {
     const expectedSpacecraftMass = app.d.launchVehicleEmptyMass.value + app.d.launchVehiclePayloadMass.value + mission.atmosphere.remaining
     if (Math.abs(mission.spacecraftMass - expectedSpacecraftMass) > 1e-6) throw new Error('Capture mass includes consumed propellant')
     const rendezvous = launch.spaceportReleaseTime + mission.apogeeTime
-    if (app.d.visualExagertion.value === 1 && (Math.abs(mission.captureAcceleration - 80) > 1e-8 || mission.stationLength < 6600 || mission.stationLength > 6800)) throw new Error('Physical capture sizing is incorrect')
+    if (app.d.visualExaggerationX.value === 1 && (Math.abs(mission.captureAcceleration - 80) > 1e-8 || mission.stationLength < 6600 || mission.stationLength > 6800)) throw new Error('Physical capture sizing is incorrect')
     if (!mission.fitTrack) throw new Error('Displayed-track fitting is not enabled')
     const results = [], approach = [], envelopes = []
     const sledMesh = sled.body.getObjectByName('referenceBody')
@@ -37,7 +37,7 @@ export default async function ({ page, screenshot }) {
       }
       if (min < -0.01 || max > mission.stationLength + 0.01) throw new Error(`Sled overhang at ${delta}: ${min} to ${max}`)
       if (delta === -matchingDuration && min > 100) throw new Error('Sled does not start at the leading end')
-      if (delta === mission.captureDuration && mission.stationLength - max > (app.d.visualExagertion.value === 1 ? 0.02 : 100)) throw new Error('Sled does not stop at the trailing end')
+      if (delta === mission.captureDuration && mission.stationLength - max > (app.d.visualExaggerationX.value === 1 ? 0.02 : 100)) throw new Error('Sled does not stop at the trailing end')
       envelopes.push({ delta, leadingClearance: min, trailingClearance: mission.stationLength - max })
       if (sled.coupled !== (delta >= 0)) throw new Error(`Incorrect coupling state at ${delta}`)
       if (delta >= 0 && delta < mission.captureDuration && Math.abs(sled.motion.tangentialAcceleration - mission.captureAcceleration) > 1e-6) throw new Error('Coupled acceleration differs from the fitted value')

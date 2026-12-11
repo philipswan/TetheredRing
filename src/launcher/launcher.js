@@ -981,6 +981,13 @@ export class launcher {
     this.stashingFacility = null
     this.versionNumber++
 
+    // Re-read the camera ranges (ParameterStore.derive scales them with the visual exaggeration), both
+    // for reference frames rebuilt below and, further down, for the existing ones.
+    this.cameraRange[0] = dParamWithUnits['massDriverCameraRange'].value
+    this.cameraRange[1] = dParamWithUnits['launchSledCameraRange'].value
+    this.cameraRange[2] = dParamWithUnits['vehicleInTubeCameraRange'].value
+    this.cameraRange[3] = dParamWithUnits['lauchVehicleCameraRange'].value
+
     // radiusAtLatitude takes geodetic latitude in degrees
     this.planetRadius = tram.radiusAtLatitude(dParamWithUnits['launcherRampEndLatitude'].value, planetSpec.ellipsoid)
 
@@ -1036,6 +1043,15 @@ export class launcher {
       this.refFrames.forEach(refFrame => { refFrame.forceVisibilityRefresh = true })
       this.configureStashingFacility(dParamWithUnits)
     }
+
+    // Propagate the (possibly exaggeration-scaled) camera ranges to reference frames that were not rebuilt.
+    const cameraRangeIndex = { massDriver2RefFrame: 0, adaptiveNutRefFrame: 1, launchSledRefFrame: 1,
+      stagedLaunchRailRefFrame: 1, screwFreeRailSupportRefFrame: 1, launchVehicleInTubeRefFrame: 2,
+      stagedLaunchTubeRefFrame: 2, launchVehicleRefFrame: 3, rocketLaunchRefFrame: 3 }
+    this.refFrames?.forEach(refFrame => {
+      const index = cameraRangeIndex[refFrame.name]
+      if (index !== undefined) refFrame.cameraRange = this.cameraRange[index]
+    })
 
     // Update launch trajectory markers
     if (massDriverMode && dParamWithUnits.showSuspensionTethers.value && dParamWithUnits.showMassDriverTube.value &&

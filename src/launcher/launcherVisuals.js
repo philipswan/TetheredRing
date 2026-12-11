@@ -5,7 +5,7 @@ import { Vector3 } from 'three'
 // capture timing; other engineering, terrain and trajectory sizing ignore them.
 // The master control preserves each preset's established appearance at 80X.
 export function calibratedVisualScale(reference, exaggeration = 80) {
-  return 1 + (reference - 1) * (Math.max(1, Math.min(100, exaggeration)) - 1) / 79
+  return 1 + (reference - 1) * (Math.max(1, Math.min(1000, exaggeration)) - 1) / 79
 }
 
 export function launcherVisualScales(params) {
@@ -38,4 +38,11 @@ export function applyLauncherVisualScale(model, factors, pivot = model.position)
   resetLauncherVisualScale(model)
   model.position.copy(visuallyScaleLauncherPoint(model.position, pivot, model.quaternion, factors))
   model.scale.multiply(new Vector3(factors.radius, factors.length, factors.radius))
+}
+
+// Reference range controls are calibrated at about 1080 px / 45 degrees. A telephoto
+// camera can resolve the same moving hardware farther away; keep culling consistent
+// with that pixel scale, without reducing the configured range for wide views.
+export function launchTrainCameraRange(range, pixelsPerRadian = 1300) {
+  return range * Math.max(1, pixelsPerRadian / 1300)
 }

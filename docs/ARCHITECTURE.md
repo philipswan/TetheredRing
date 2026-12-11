@@ -475,14 +475,25 @@ Where the mass-driver tube's centre is below sea level, `src/launcher/MooringCab
 
 ### Master visual exaggeration and entrance clearance
 
-Rendering's `visualExagertion` control runs from 1X to 100X. The configured
-`launcherVisualRadiusScale` and `launcherVisualLengthScale` are reference scales
-at 80X. ParameterStore derives each effective scale as
-`1 + (reference - 1) * (visualExagertion - 1) / 79`; 1X restores physical scale
-and 80X preserves the preset's existing appearance. The Spaceport uses 1000
-radially and 900 longitudinally at 80X. Station core, panel cross sections, and
+Rendering's `visualExaggerationX` control (the master, default 1X) runs from 1X
+to 1000X. The configured `launcherVisualRadiusScale` and
+`launcherVisualLengthScale` are reference scales at 80X. ParameterStore derives
+each effective scale as `1 + (reference - 1) * (visualExaggerationX - 1) / 79`;
+1X restores physical scale and 80X preserves a calibrated preset's appearance.
+The references default to 80, so in uncalibrated presets (such as
+`newZealandLauncher`) the master acts as a direct multiplier of the rendered
+radius and length. `visualExaggerationR` (default 1X) then multiplies the
+effective radial scale only, making the rendered vehicles and tube look shorter
+and stubbier. The camera ranges (`massDriverCameraRange`,
+`launchSledCameraRange`, `vehicleInTubeCameraRange`, `lauchVehicleCameraRange`)
+are multiplied by the effective rendered scale, so exaggerated adaptive nuts,
+sleds and vehicles get models - and keep their level of detail - from
+proportionally farther away. The Spaceport preset uses 1000 radially and 900 longitudinally at
+80X (`visualExaggerationX: 80`). Station core, panel cross sections, and
 sled clearance follow the same effective scales. Its track length blends from physical acceleration sizing at 1X to the
 configured 110 km target at 80X; the capture fit follows the displayed sled envelope.
+Older shots that saved the control's previous name (`visualExagertion`) are
+upgraded on load (`upgradeVisualExaggeration`).
 
 The static entrance tube extends behind the launch origin to enclose the staged
 nut's displayed aft end, using the launch train's shared vehicle-centre pivot.
