@@ -360,7 +360,7 @@ export class ShotSidebar {
     this.freeButton = this.button('Free view', () => s.setViewMode('free'), { title: 'Fly the camera with the mouse; the shot\'s path is shown in the scene (B)', cls: 'ss-toggle' })
     this.shotButton = this.button('Shot camera', () => s.setViewMode('shot'), { title: 'See what the shot\'s camera sees at the playhead, framed like the video (B)', cls: 'ss-toggle' })
     this.followText = el('div', { class: 'ss-sub' })
-    this.fovRange = this.range(5, 120, 0.5, () => camera.fov.toFixed(1), (v) => {
+    this.fovRange = this.range(0.5, 120, 0.1, () => camera.fov.toFixed(1), (v) => {
       camera.fov = v
       camera.updateProjectionMatrix()
     }, { title: 'The free camera\'s field of view; keyframes take it' })
@@ -493,7 +493,7 @@ export class ShotSidebar {
     const motion = field(plain('select', { class: 'ss-select ss-grow' }), () => key().motion ?? 'auto')
     for (const [v, label] of Object.entries(MOTION_LABELS)) motion.append(el('option', { value: v, textContent: label }))
     motion.addEventListener('change', () => { set({ motion: motion.value }); motion.blur() })
-    const fov = field(plain('input', { type: 'number', class: 'ss-number', step: 'any', min: 1, max: 170 }), () => (key().fov ?? 45).toFixed(1))
+    const fov = field(plain('input', { type: 'number', class: 'ss-number', step: 'any', min: 0.5, max: 170 }), () => (key().fov ?? 45).toFixed(1))
     fov.addEventListener('change', () => { set({ fov: Number(fov.value) }); fov.blur() })
     this.editorTitle = el('div', { class: 'ss-editor-title' })
     const simTime = field(plain('input', { type: 'number', class: 'ss-number', step: 'any', min: 0, title: 'The simulated moment of this keyframe. Changing it sets this keyframe\'s time speed (or, for the first, the shot\'s start).' }),

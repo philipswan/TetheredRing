@@ -480,7 +480,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
 
   frameAt(refFrame, deltaT) {
     const v = virtualAdaptiveNut
-    const f = curveFrameAtTime(refFrame.curve, deltaT, false)
+    const f = curveFrameAtTime(refFrame.curve, deltaT, false, this.launchIndex)
     const forward = f.forward
     const upward = f.upward
     const rightward = new THREE.Vector3().crossVectors(forward, upward)

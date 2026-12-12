@@ -105,6 +105,7 @@ export function applyPreset(id, guidParamWithUnits, nonGUIParams) {
 }
 
 function defaultBehaviour(guidParamWithUnits, nonGUIParams) {
+  guidParamWithUnits.launcherArchitecture.value = 0
   // Keep the ring-mounted ramp exit east of Ruapehu's summit on the WGS84 terrain.
   // At ring fraction 0.76081 this places the exit at 39.281 S, 175.575 E.
   guidParamWithUnits.finalLocationRingCenterLatitude.value = 14.5377333444
@@ -126,6 +127,7 @@ function defaultBehaviour(guidParamWithUnits, nonGUIParams) {
 }
 
 function newZealandLauncher(guidParamWithUnits, nonGUIParams) {
+  guidParamWithUnits.launcherArchitecture.value = 1
   for (const [key, value] of Object.entries(NEW_ZEALAND_LAUNCHER_SETTINGS)) guidParamWithUnits[key].value = value
   // Keep the ring-mounted ramp exit east of Ruapehu's summit on the WGS84 terrain.
   // At ring fraction 0.76081 this places the exit at 39.281 S, 175.575 E.

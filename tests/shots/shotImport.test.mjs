@@ -1439,3 +1439,17 @@ test('coil-marker shot anchors have stable distinct identities and resolve their
   assert.notEqual(anchorKey(candidates[0].anchor), anchorKey(candidates[1].anchor))
   assert.deepEqual(candidates[1].position, [7000000, 100, 0])
 })
+
+test('selecting a moving look-at object centres it while preserving camera position',()=>{
+  const shots=controller()
+  shots.shot={camera:{keyframes:[{time:0,anchor:{type:'world'},position:[1,2,3],target:[1000,500,400]}]}}
+  shots.simTimeAt=()=>0;shots.changed=()=>{}
+  shots.resolver={resolveKey:key=>({position:[...key.position],target:[...key.target]}),
+    frameAt:()=>({origin:[10,20,30]}),localizeKey:(key,world)=>{
+      key.position=world.position
+      key.target=world.target.map((v,i)=>v-[10,20,30][i])
+    }}
+  shots.setKeyframeProps(0,{lookAt:{type:'launchVehicle',launchIndex:0,orient:'follow'}})
+  assert.deepEqual(shots.keyframes[0].target,[0,0,0])
+  assert.deepEqual(shots.keyframes[0].position,[1,2,3])
+})

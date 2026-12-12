@@ -1,3 +1,4 @@
+import { separateNutRecovery, upperRailOffset } from './separateNutRecovery.js'
 import * as THREE from 'three'
 import { ShapeUtils } from 'three'
 import { VirtualObject } from './VirtualObject.js'
@@ -21,7 +22,7 @@ export class massDriverRailModel {
     this.displayWidth = dParamWithUnits.launcherMassDriverRailWidth.value * radial
     this.displayHeight = dParamWithUnits.launcherMassDriverRailHeight.value * radial
     this.displayX = (1 - radial) * dParamWithUnits.launchVehicleSidewaysOffset.value
-    this.displayZ = (1 - radial) * dParamWithUnits.launchVehicleUpwardsOffset.value + radial * dParamWithUnits.launchRailUpwardsOffset.value
+    this.displayZ = (1 - radial) * dParamWithUnits.launchVehicleUpwardsOffset.value + radial * (separateNutRecovery(dParamWithUnits) ? upperRailOffset(dParamWithUnits) : dParamWithUnits.launchRailUpwardsOffset.value)
     this.massDriverRailSegments = dParamWithUnits['numVirtualMassDriverRails'].value
   }
 

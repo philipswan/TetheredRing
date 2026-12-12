@@ -399,7 +399,7 @@ export class virtualLaunchVehicle extends MovingVirtualObject {
   // trackers aim at); modelForward: the direction the nose points.
   frameAt(refFrame, deltaT) {
     const v = virtualLaunchVehicle
-    const f = curveFrameAtTime(refFrame.curve, deltaT, v.useT)
+    const f = curveFrameAtTime(refFrame.curve, deltaT, v.useT, this.launchIndex)
     const forward = f.forward
     const upward = f.upward
     if (upward.dot(f.point) < 0) {

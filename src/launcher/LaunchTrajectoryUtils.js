@@ -1,3 +1,4 @@
+import { separateNutRecovery, designNutRecovery, designTubeFork } from './separateNutRecovery.js'
 import { configureSpaceportFlight } from './SpaceportRendezvous.js'
 import { specificForceAt, capsuleLoad } from './crewAcceleration.js'
 import { quaternionFromFrame } from '../curves/SuperCurve.js'
@@ -34,6 +35,12 @@ export function defineTrajectoryCurvesParametersHaveChanged() {
     let changed = false;
     const paramsToCheck = [
       'spaceportRendezvousEnabled', 'spaceportApogeeAltitude', 'spaceportVelocityDeficit', 'spaceportStationLength', 'spaceportCaptureAcceleration', 'spaceportFitCaptureToTrack',
+      'launchSledReturnMotorAcceleration', 'launchSledReturnMotorCutoffSpeed', 'launchSledCoefficientOfDrag', 'evacuatedTubeInteriorTemperature',
+      'launcherArchitecture', 'adaptiveNutStowingSpeed', 'launcherRampTubeRadiusFactor', 'launcherAdaptiveNutMass',
+      'launcherMassDriverTubeInnerRadius', 'launchVehicleUpwardsOffset', 'launchRailUpwardsOffset',
+      'launchSledWidth', 'launchSledHeight', 'launchSledSidewaysOffset',
+      'launcherMassDriverRailWidth', 'launcherMassDriverRailHeight',
+      'launchSystemRightwardScaleFactor', 'launchSystemUpwardScaleFactor',
       'launcherFeederRailLength',
       'launcherStagedLaunches',
       'launcherVisualLengthScale',
@@ -526,12 +533,14 @@ export function defineUpdateTrajectoryCurves () {
     this.stashingRampDistance = planetSpec.name === 'Moon' ? null : Math.min(
       stashingRampStation(rampProfile, portal),
       rampProfile.length - (nutFrontReach - dParamWithUnits.adaptiveNutBodyLength.value / 2 * dParamWithUnits.launchSystemForwardScaleFactor.value) - nutStopClearance)
+    this.nutStashingRampDistance=this.stashingRampDistance
     const nutStopOrigin = this.stashingRampDistance === null
       ? rampProfile.length - nutFrontReach - nutStopClearance
       : this.stashingRampDistance - dParamWithUnits.adaptiveNutBodyLength.value / 2 * dParamWithUnits.launchSystemForwardScaleFactor.value
     const nutStopDistance = nutStopOrigin - detach.s
-    if (!(nutStopDistance > 0)) throw new Error('The ramp has no braking distance left after allowing for the adaptive nut body and stop clearance.')
-    const nutBraking = jerkLimitedBrakingProfile({
+    if (!separateNutRecovery(dParamWithUnits) && !(nutStopDistance > 0)) throw new Error('The ramp has no braking distance left after allowing for the adaptive nut body and stop clearance.')
+    this.nutRecovery = separateNutRecovery(dParamWithUnits) ? designNutRecovery(dParamWithUnits, rampProfile, planetSpec.gravitationalParameter, rampOptions.rotation) : null
+    const nutBraking = this.nutRecovery?.braking ?? jerkLimitedBrakingProfile({
       initialSpeed: detach.v, stopDistance: nutStopDistance, jerk: dParamWithUnits['adaptiveNutDecelerationJerk'].value,
       radiusAt: s => rampProfile.atDistance(detach.s + s).r,
       mu: planetSpec.gravitationalParameter,
@@ -550,11 +559,11 @@ export function defineUpdateTrajectoryCurves () {
     this.adaptiveNutBrakingDeceleration = nutBraking.deceleration
     this.adaptiveNutBrakingProfile = nutBraking
     this.adaptiveNutRampStopDistance = detach.s + nutBraking.stopDistance
-    this.adaptiveNutTubeClearance = rampProfile.length - this.adaptiveNutRampStopDistance - nutFrontReach
+    this.adaptiveNutTubeClearance = this.nutRecovery ? nutStopClearance : rampProfile.length - this.adaptiveNutRampStopDistance - nutFrontReach
     this.adaptiveNutTimeWithinRamp = detach.t + nutBraking.duration
     const adaptiveNutRamptTodConvertor = t => t <= detach.t ? rampProfile.atTime(t).s : detach.s + nutBraking.tTod(t - detach.t)
     const adaptiveNutRamptTosConvertor = t => t <= detach.t ? rampProfile.atTime(t).v : nutBraking.tTos(t - detach.t)
-    const adaptiveNutRamptToiConvertor = t => adaptiveNutRamptTodConvertor(t) / rampProfile.length
+    const adaptiveNutRamptToiConvertor = t => adaptiveNutRamptTodConvertor(t) / (this.nutRecovery?.length ?? rampProfile.length)
     // Serializable time law for screw workers and grapplers, continuous with the original horizontal helix.
     const horizontalLength = launcherMassDriver1Length + launcherMassDriver2Length
     const horizontalTime = this.timeWithinMassDriver1 + this.timeWithinMassDriver2
@@ -836,7 +845,7 @@ export function defineUpdateTrajectoryCurves () {
     // Create the part of the trajectory where the vehicle is traveling along the upward curving ramp
     // ***************************************************************
     this.launchRampCurve = [0, 1].map(index => {
-      const curve = new RampSuperCurve3(rampProfile, massDriver2ExitPosition, this.axisOfRotation)
+      const curve = new RampSuperCurve3(index === 0 && this.nutRecovery ? this.nutRecovery.profile : rampProfile, massDriver2ExitPosition, this.axisOfRotation)
       if (index === 0) {
         curve.addtTodConvertor(adaptiveNutRamptTodConvertor)
         curve.addtTosConvertor(adaptiveNutRamptTosConvertor)
@@ -849,7 +858,8 @@ export function defineUpdateTrajectoryCurves () {
 
     // Screw/support geometry ends at a finite nut speed. The full ramp curve
     // remains available to the nut through the electromagnetic stopping section.
-    this.launchScrewRampCurve = new RampSuperCurve3(rampProfile, massDriver2ExitPosition,
+    this.tubeFork = this.nutRecovery ? designTubeFork(dParamWithUnits, this.launchRampCurve[1], this.launchRampCurve[0]) : null
+    this.launchScrewRampCurve = new RampSuperCurve3(this.nutRecovery?.profile ?? rampProfile, massDriver2ExitPosition,
       this.axisOfRotation, this.adaptiveNutScrewRampEndDistance)
     this.launchScrewRampCurve.name = 'launchScrewBrakingCurve'
     this.launchScrewRampCurve.addtTodConvertor(t => Math.min(this.adaptiveNutScrewRampEndDistance, adaptiveNutRamptTodConvertor(t)))

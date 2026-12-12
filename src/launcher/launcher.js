@@ -1,8 +1,13 @@
+import {upperRailOffset} from './separateNutRecovery.js'
+import {inlineNutStorageLayout} from './inlineNutStorageLayout.js'
+import {InlineNutStorage} from './InlineNutStorage.js'
+import { attachForkTubeProfile, updateNutRecoveryInfrastructure } from './nutRecoveryInfrastructure.js'
 import { attachSpaceportContinuation } from './SpaceportRendezvous.js'
 import { launcherVisualScales, launchTrainVisualPivot, resetLauncherVisualScale, applyLauncherVisualScale, visuallyScaleLauncherPoint } from './launcherVisuals.js'
 import { StashingFacility, dailyStashingCapacity, aboveGroundStashingStation, STASH_WAIT, STASH_TRANSFER } from './stashingFacility.js'
-import { launchSledLayout } from './LaunchSledGeometry.js'
-import { launchQueueInfrastructure, launchQueueLayout } from './launchQueue.js'
+import { launchSledLayout, launchSledFrontalArea } from './LaunchSledGeometry.js'
+import { sequentialLaunchReleaseTime } from './sequentialLaunchRelease.js'
+import { launchQueueInfrastructure, launchQueueLayout, queueClearanceTime } from './launchQueue.js'
 import { GRAPPLER_CURVES, grapplerTelemetry } from './grapplerTelemetry.js'
 import { screwStateAtDistance } from './rampMotion.js'
 import * as THREE from 'three'
@@ -10,7 +15,8 @@ import * as THREE from 'three'
 import { SuperCurvePath } from '../curves/SuperCurves.js'
 import * as tram from '../utils/tram.js'
 import { MovingVirtualObject, disposeModels, pathDuration } from './VirtualObject.js'
-import { sledReturnProfile, recoveryHeadway } from './fallBack.js'
+import { poweredSledReturnProfile } from './poweredSledReturn.js'
+import { recoveryHeadway } from './fallBack.js'
 import { coiledTubeShape } from './launcherAnimate.js'
 import { referenceFrame } from '../core/ReferenceFrame.js'
 import { launchVehicleModel, virtualLaunchVehicle } from './LaunchVehicle.js'
@@ -190,6 +196,10 @@ export class launcher {
     this.stashingRampDistance = null
     this.stashingFacility?.dispose()
     this.stashingFacility = null
+    this.nutStashingFacility?.dispose()
+    this.nutStashingFacility = null
+    this.inlineNutStorage?.dispose()
+    this.inlineNutStorage = null
     this.recoveryParams = dParamWithUnits
     this.recoverySpecs = specs
 
@@ -202,6 +212,8 @@ export class launcher {
     this.highlightStandIn = null
 
     this.queueInfrastructure = null
+    this.tubeFork = null
+    this.nutRecovery = null
     const makePath = (name, curves) => {
       const path = new SuperCurvePath()
       path.name = name
@@ -240,6 +252,7 @@ export class launcher {
           const tubePath = makePath('stagedLaunchTubePath', [this.queueInfrastructure.curve, ...this.polyCurveForrf3.superCurves])
           this.refFrames.push(new referenceFrame(tubePath, numZones, this.cameraRange[2], 0, 0, 0, 'stagedLaunchTubeRefFrame'))
         }
+        if (this.tubeFork) attachForkTubeProfile(this.refFrames[this.queueInfrastructure ? 5 : 3].curve, this.tubeFork)
         let railRefIndex = 2
         if (this.queueInfrastructure) {
           railRefIndex = this.refFrames.length
@@ -381,8 +394,27 @@ export class launcher {
     MovingVirtualObject.prepopulatedLaunches = Math.max(0, Math.round(dParamWithUnits['launcherPrepopulatedLaunches']?.value ?? 0))
     MovingVirtualObject.queueMotion = launchQueueLayout(dParamWithUnits)
     if (MovingVirtualObject.stagedLaunches > 0 || MovingVirtualObject.prepopulatedLaunches > 0) terminal = false
+    const queue=MovingVirtualObject.queueMotion
+    if(MovingVirtualObject.stagedLaunches>1) {
+      queue.advanceDelay=Math.max(queue.advanceDelay,queueClearanceTime(this.polyCurveForrf1,queue.displaySpacing))
+      if(this.polyCurveForrf2?.fallBack) {
+        this.sequentialLaunchRelease=sequentialLaunchReleaseTime({nutPath:this.polyCurveForrf1,
+          sledPath:this.polyCurveForrf2,vehiclePath:this.polyCurveForrf3,params:dParamWithUnits})
+        queue.advanceDelay=Math.max(queue.advanceDelay,this.sequentialLaunchRelease.time)
+      }
+    }
+    let spacing=dParamWithUnits.launchVehicleSpacingInSeconds.value
+    if(MovingVirtualObject.stagedLaunches>1)spacing=Math.max(spacing,queue.advanceDelay+queue.advanceDuration)
+    if(this.nutRecovery) {
+      const layout=inlineNutStorageLayout(dParamWithUnits),speed=dParamWithUnits.adaptiveNutStowingSpeed?.value??2
+      const rate=dParamWithUnits.launcherMassDriverScrewRevolutionsPerSecond.value
+      spacing=Math.max(spacing,Math.ceil((layout.pitch/speed+speed/0.5)*rate)/rate)
+    }
+    for(const Class of [virtualAdaptiveNut,virtualLaunchSled,virtualLaunchVehicle])Class.tInc=spacing
+    MovingVirtualObject.queueMotion.period=spacing
+    MovingVirtualObject.inlineStorageLaunchLimit=this.nutRecovery?inlineNutStorageLayout(dParamWithUnits).capacity:Infinity
     this.cadence = launchCadence({
-      spacing: dParamWithUnits['launchVehicleSpacingInSeconds'].value,
+      spacing,
       slowDown: dParamWithUnits['launcherSlowDownPassageOfTime'].value,
       startDelay: dParamWithUnits['launcherStartDelayInSeconds'].value,
       egressDuration: dParamWithUnits['launcherTerminalEgressDuration'].value,
@@ -550,10 +582,11 @@ export class launcher {
 
   async fitStashingSite(generation) {
     await Promise.resolve()
-    const facility = this.stashingFacility
-    if (!facility || !this.fixedTerrainHeight || this.stashingRampDistance === null) return
+    const facility = this.nutStashingFacility
+    if (this.nutRecovery) return // The return dynamics fix the receiving station; terrain cannot move it.
+    if (!facility || !this.fixedTerrainHeight || this.nutStashingRampDistance === null) return
     const ramp = this.launchRampCurve[1], bounds = facility.plan.bounds
-    const start = this.stashingRampDistance
+    const start = this.nutStashingRampDistance
     const end = Math.min(ramp.getLength(), start + Math.max(0,
       this.adaptiveNutTubeClearance - this.recoveryParams.adaptiveNutStopClearance.value))
     const clearanceAt = async distance => {
@@ -573,13 +606,13 @@ export class launcher {
       return clearance
     }
     const distance = await aboveGroundStashingStation({ startDistance: start, endDistance: end, clearanceAt })
-    if (generation !== this.terrainFitGeneration || facility !== this.stashingFacility) return
+    if (generation !== this.terrainFitGeneration || facility !== this.nutStashingFacility) return
     if (distance === null) {
-      this.recoverySpecs.stashingFacilityAboveGround = {value: 0, units: ''}
+      this.recoverySpecs.adaptiveNutStashingFacilityAboveGround = {value: 0, units: ''}
       return
     }
     if (Math.abs(distance - start) < 0.1) {
-      this.recoverySpecs.stashingFacilityAboveGround = {value: 1, units: ''}
+      this.recoverySpecs.adaptiveNutStashingFacilityAboveGround = {value: 1, units: ''}
       return
     }
     this.stashingSiteOverride = { key: this.stashingSiteKey, distance }
@@ -591,10 +624,41 @@ export class launcher {
   }
 
   configureStashingFacility(params) {
+    this.stashingFacility?.dispose();this.stashingFacility=null
+    this.nutStashingFacility?.dispose();this.nutStashingFacility=null
+    this.inlineNutStorage?.dispose()
+    this.inlineNutStorage=null
+    if(this.nutRecovery) {
+      this.inlineNutStorage=new InlineNutStorage({params,Class:virtualAdaptiveNut,parent:this.scene,
+        path:this.polyCurveForrf1,motionCurve:this.launchRampCurve[0],
+      })
+      const location=tram.ecefToGeodetic(...this.inlineNutStorage.stopFrame.f.point.toArray(),this.planetSpec.ellipsoid)
+      const specs=this.recoverySpecs,layout=this.inlineNutStorage.layout
+      specs.adaptiveNutInlineStorageLatitude={value:location.lat,units:'degrees'}
+      specs.adaptiveNutInlineStorageLongitude={value:location.lon,units:'degrees'}
+      specs.adaptiveNutInlineStorageAltitude={value:location.alt,units:'m'}
+      specs.adaptiveNutInlineStorageCapacity={value:layout.capacity,units:'nuts'}
+      specs.adaptiveNutInlineStorageLength={value:layout.length,units:'m'}
+      const diameter=2*(params.launcherMassDriverTubeInnerRadius.value+params.launcherMassDriverTubeWallThickness.value)
+      specs.adaptiveNutInlineStorageWidth={value:diameter,units:'m'}
+      specs.adaptiveNutInlineStorageHeight={value:diameter,units:'m'}
+      delete specs.adaptiveNutInlineStorageAboveGround
+      specs.adaptiveNutInlineStorageLift={value:0,units:'m'}
+    }
     if (!this.polyCurveForrf2?.fallBack || this.stashingRampDistance === null) return
-    this.stashingFacility?.dispose()
+    this.stashingFacility=this.createRampStashingFacility(params,{kind:'sled',station:this.stashingRampDistance,
+      Class:virtualLaunchSled,path:this.polyCurveForrf2,specPrefix:'stashingFacility'})
+    if(!this.nutRecovery&&this.nutStashingRampDistance!==null) {
+      this.nutStashingFacility=this.createRampStashingFacility(params,{kind:'nut',station:this.nutStashingRampDistance,
+        Class:virtualAdaptiveNut,path:this.polyCurveForrf1,specPrefix:'adaptiveNutStashingFacility'})
+    }
+    this.terrainReady=track(Promise.all([this.terrainReady,this.fitStashingSite(this.terrainFitGeneration)])
+      .catch(error=>console.warn('Could not fit nut storage to the terrain:',error)))
+  }
+
+  createRampStashingFacility(params,{kind,station,Class,path,specPrefix}) {
     const ramp = this.launchRampCurve[1]
-    const u = this.stashingRampDistance / ramp.getLength()
+    const u = station / ramp.getLength()
     const point = ramp.getPointAt(u)
     const forward = ramp.getTangentAt(u), upward = ramp.getNormalAt(u)
     const frame = { point, forward, upward,
@@ -602,7 +666,7 @@ export class launcher {
     const geo = tram.ecefToGeodetic(point.x, point.y, point.z, this.planetSpec.ellipsoid)
     const longitude = geo.lon * Math.PI / 180
     const east = new THREE.Vector3(Math.cos(longitude), 0, -Math.sin(longitude))
-    const side = east.dot(frame.rightward) >= 0 ? 1 : -1
+    const side = (east.dot(frame.rightward) >= 0 ? 1 : -1)*(kind==='nut'?-1:1)
     const tubeOuterRadius = params.launcherMassDriverTubeInnerRadius.value + params.launcherMassDriverTubeWallThickness.value
     const inverseFrame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(frame.rightward, forward, upward)).invert()
     const obstacleBoundsAtRange = (lowY, highY) => {
@@ -634,6 +698,7 @@ export class launcher {
       const stopTime = path.getDuration() + (path.fallBack?.duration ?? 0)
       const object = new Class(0)
       object.clampedDeltaT = () => stopTime
+      const stopFrame=object.frameAt(refFrame,stopTime)
       const poseFrame = { ...refFrame, timeSinceStart: Class.launcherStartDelayInSeconds + stopTime / Class.slowDownPassageOfTime }
       return { stopTime, visualScale: Class.visualScale, visible: () => Class.isVisible,
         create: () => Class.acquireModel(object, refFrame),
@@ -651,30 +716,38 @@ export class launcher {
           try { object.placeAndOrientModel(model, poseFrame) }
           finally { Class.isVisible = wasVisible }
         },
+        displayCentre: centre => visuallyScaleLauncherPoint(centre,
+          launchTrainVisualPivot(stopFrame,Class.vehicleCentreOffset),stopFrame.orientation,Class.visualScale),
         render: (model, centre) => applyLauncherVisualScale(model, Class.visualScale, centre),
         release: model => { resetLauncherVisualScale(model); model.removeFromParent(); Class.releaseModel(model) } }
     }
     const capacity = Math.max(dailyStashingCapacity(params), MovingVirtualObject.stagedLaunches, MovingVirtualObject.prepopulatedLaunches)
-    this.stashingFacility = new StashingFacility({ parent: this.scene, frame, capacity, side, obstacleBoundsAtRange,
+    const railTop=(this.nutRecovery?upperRailOffset(params):params.launchRailUpwardsOffset.value)+
+      params.launcherMassDriverRailHeight.value/2
+    const radial=params.launcherVisualRadiusScale?.value??1
+    const displayRailTop=params.launchVehicleUpwardsOffset.value+
+      (railTop-params.launchVehicleUpwardsOffset.value)*radial
+    const facility = new StashingFacility({ parent: this.scene, frame, capacity, side, obstacleBoundsAtRange,
+      railTop,displayRailTop,
       tubeRadius: tubeOuterRadius,
       screwTop: params.launcherMassDriverScrewUpwardsOffset.value + Math.max(
         params.launcherMassDriverScrewThreadRadius.value, params.launcherMassDriverScrewShaftOuterRadius.value),
-      components: { nut: makeComponent(virtualAdaptiveNut, this.polyCurveForrf1),
-        sled: makeComponent(virtualLaunchSled, this.polyCurveForrf2) } })
-    this.stashingFacility.root.visible = this.showStashingFacility
-    const storageCentre = this.stashingFacility.plan.centre.clone().applyQuaternion(this.stashingFacility.root.quaternion).add(point)
+      components: {[kind]:makeComponent(Class,path)} })
+    facility.root.name=kind==='sled'?'launchSledStashingFacility':'adaptiveNutStashingFacility'
+    facility.root.visible = this.showStashingFacility
+    const storageCentre = facility.plan.centre.clone().applyQuaternion(facility.root.quaternion).add(point)
     const location = tram.ecefToGeodetic(storageCentre.x, storageCentre.y, storageCentre.z, this.planetSpec.ellipsoid)
     const specs = this.recoverySpecs
-    specs.stashingFacilityLatitude = {value: location.lat, units: 'degrees'}
-    specs.stashingFacilityLongitude = {value: location.lon, units: 'degrees'}
-    specs.stashingFacilityAltitude = {value: location.alt, units: 'm'}
-    specs.stashingFacilityCapacity = {value: capacity, units: 'launches'}
+    specs[`${specPrefix}RampDistance`]={value:station,units:'m'}
+    specs[`${specPrefix}Latitude`] = {value: location.lat, units: 'degrees'}
+    specs[`${specPrefix}Longitude`] = {value: location.lon, units: 'degrees'}
+    specs[`${specPrefix}Altitude`] = {value: location.alt, units: 'm'}
+    specs[`${specPrefix}Capacity`] = {value: capacity, units: kind==='sled'?'sleds':'nuts'}
     for (const [axis, name] of [['x', 'Width'], ['y', 'Length'], ['z', 'Height']]) {
-      specs[`stashingFacility${name}`] = {value: this.stashingFacility.plan.size[axis], units: 'm'}
+      specs[`${specPrefix}${name}`] = {value: facility.plan.size[axis], units: 'm'}
     }
-    specs.stashingFacilityStorageLift = {value: this.stashingFacility.plan.storageFloor, units: 'm'}
-    this.terrainReady = track(Promise.all([this.terrainReady, this.fitStashingSite(this.terrainFitGeneration)])
-      .catch(error => console.warn('Could not fit stashing storage to the terrain:', error)))
+    specs[`${specPrefix}StorageLift`] = {value: facility.plan.storageFloor, units: 'm'}
+    return facility
   }
 
   // While it is fully coiled up (its deployment is animated), the elevated evacuated tube rests as close to the
@@ -742,10 +815,30 @@ export class launcher {
     const length = path.getLength()
     const layout = launchSledLayout(this.recoveryParams)
     const centreOffset = (layout.aft + layout.length / 2) * this.recoveryParams.launchSystemForwardScaleFactor.value
-    const endDistance = this.rampStartDistance(path) + this.stashingRampDistance - centreOffset
-    this.recoverySpecs.launchSledStashingStopDistance = {value: endDistance, units: 'm'}
-    return sledReturnProfile({ startDistance: this.stopDistance(path), endDistance,
-      radiusAt: s => path.getPointAt(Math.max(0, Math.min(1, s / length))).length(), mu: this.mu })
+    const params=this.recoveryParams,rampStart=this.rampStartDistance(path)
+    const area=launchSledFrontalArea(params)
+    const density=params.evacuatedTubeInteriorPressure.value/(287.05*params.evacuatedTubeInteriorTemperature.value)
+    if(!(params.launchSledMass.value>0)||!Number.isFinite(density)||density<0)throw new Error('Sled return needs positive sled mass and temperature, and nonnegative tube pressure.')
+    // Cd=1 is an adjustable blunt-body estimate pending sled aerodynamic data.
+    const dragFactor=0.5*density*params.launchSledCoefficientOfDrag.value*area/params.launchSledMass.value
+    const profile=poweredSledReturnProfile({startDistance:this.stopDistance(path),
+      rampStartDistance:rampStart,rampTopDistance:rampStart+this.launchRampCurve[1].getLength(),
+      radiusAt:s=>path.getPointAt(Math.max(0,Math.min(1,s/length))).length(),mu:this.mu,
+      brakeAcceleration:this.launchSledBrakingDeceleration,
+      motorAcceleration:params.launchSledReturnMotorAcceleration.value,
+      cutoffSpeed:params.launchSledReturnMotorCutoffSpeed.value,dragFactor})
+    this.stashingRampDistance=profile.endDistance-rampStart+centreOffset
+    if(this.stashingRampDistance>this.launchRampCurve[1].getLength())throw new Error('The sled storage receiving centre is beyond the ramp top.')
+    const specs=this.recoverySpecs
+    specs.stashingFacilityRampDistance={value:this.stashingRampDistance,units:'m'}
+    specs.launchSledStashingStopDistance={value:profile.endDistance,units:'m'}
+    specs.launchSledReturnFrontalArea={value:area,units:'m2'}
+    specs.launchSledReturnAirDensity={value:density,units:'kg/m3'}
+    specs.launchSledReturnDragAt100={value:dragFactor*10000,units:'m/s2'}
+    specs.launchSledReturnBrakingDistance={value:profile.brakingDistance,units:'m'}
+    specs.launchSledReturnBrakingAcceleration={value:profile.brakingDeceleration,units:'m/s2'}
+    specs.launchSledReturnBrakingEntrySpeed={value:profile.brakingEntrySpeed,units:'m/s'}
+    return profile
   }
 
   checkRecoveryClearance() {
@@ -774,7 +867,7 @@ export class launcher {
     this.launchSledCoastBackToRampTime = this.polyCurveForrf2?.fallBack?.duration ?? 0
     specs.launchSledCoastBackToRampTime = {value: this.launchSledCoastBackToRampTime, units: 's'}
     specs.launchReturnMinimumSpacing = { value: required, units: 's' }
-    const spacing = params.launchVehicleSpacingInSeconds.value
+    const spacing = this.cadence?.spacing ?? params.launchVehicleSpacingInSeconds.value
     this.launchReturnClearanceSafe = spacing > required
     specs.launchReturnClearanceSafe = { value: this.launchReturnClearanceSafe ? 1 : 0, units: '' }
     if (!this.launchReturnClearanceSafe) console.warn(`Launch return collision condition detected: launch spacing ${spacing} s must exceed the required ${required.toFixed(1)} s needed for the sled and adaptive nut to stop, wait, and transfer into storage.`)
@@ -909,6 +1002,11 @@ export class launcher {
     if (!objectClass) return null
     const refFrame = objectClass.refFrames[0]
     const adj = objectClass.adjustedTime(this.animationTimeAt(simTime))
+    if(className==='virtualAdaptiveNuts'&&this.inlineNutStorage) {
+      const limit=MovingVirtualObject.stagedLaunches>0?MovingVirtualObject.stagedLaunches-1:Infinity
+      const parked=this.inlineNutStorage.displayedFrameAt(launchIndex,adj,limit)
+      if(parked)return parked
+    }
     const deltaT = Math.max(-objectClass.queueLead(), Math.min(pathDuration(refFrame.curve), adj - launchIndex * objectClass.tInc))
     const object = Object.create(objectClass.prototype)
     object.launchIndex = launchIndex
@@ -924,7 +1022,17 @@ export class launcher {
   activeLaunchIndicesAt(className, simTime) {
     const objectClass = this.movingObjectClass(className)
     if (!objectClass || !(objectClass.numObjects > 0)) return []
-    return objectClass.activeLaunchIndices(objectClass.adjustedTime(this.animationTimeAt(simTime)), pathDuration(objectClass.refFrames[0].curve))
+    const time=objectClass.adjustedTime(this.animationTimeAt(simTime))
+    const indices=objectClass.activeLaunchIndices(time,pathDuration(objectClass.refFrames[0].curve))
+    if(className==='virtualAdaptiveNuts'&&this.inlineNutStorage) {
+      const first=MovingVirtualObject.prepopulatedLaunches>0?1-MovingVirtualObject.prepopulatedLaunches:0
+      const stride=MovingVirtualObject.stagedLaunches>0||MovingVirtualObject.prepopulatedLaunches>0?1:Math.max(1,objectClass.launchStride)
+      for(let slot=0;slot<this.inlineNutStorage.capacity;slot++) {
+        const k=first+slot*stride
+        if(this.inlineNutStorage.frameAt(k,time)&&!indices.includes(k))indices.push(k)
+      }
+    }
+    return indices
   }
 
   // Simulated time at which launch `launchIndex` has been on its path for `deltaT` seconds.
@@ -979,6 +1087,10 @@ export class launcher {
     this.tubeStabilization = null
     this.stashingFacility?.dispose()
     this.stashingFacility = null
+    this.nutStashingFacility?.dispose()
+    this.nutStashingFacility = null
+    this.inlineNutStorage?.dispose()
+    this.inlineNutStorage = null
     this.versionNumber++
 
     // Re-read the camera ranges (ParameterStore.derive scales them with the visual exaggeration), both
@@ -1043,6 +1155,8 @@ export class launcher {
       this.refFrames.forEach(refFrame => { refFrame.forceVisibilityRefresh = true })
       this.configureStashingFacility(dParamWithUnits)
     }
+
+    updateNutRecoveryInfrastructure(this, dParamWithUnits, planetCoordSys)
 
     // Propagate the (possibly exaggeration-scaled) camera ranges to reference frames that were not rebuilt.
     const cameraRangeIndex = { massDriver2RefFrame: 0, adaptiveNutRefFrame: 1, launchSledRefFrame: 1,

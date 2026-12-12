@@ -1,3 +1,4 @@
+import { virtualMassDriverRail } from './MassDriverRail.js'
 import { launchTrainCameraRange } from './launcherVisuals.js'
 import { getSpiralCoordinates } from './spiral.js'
 import { MovingVirtualObject } from './VirtualObject.js'
@@ -53,8 +54,8 @@ export function defineAnimate () {
       refFrame.prevVisibleZones = refFrame.visibleZones
       refFrame.visibleZones = tmp
       const classes = this.objectClasses.filter(c => c.refFrames.includes(refFrame))
-      const moving = classes.some(c => c.prototype instanceof MovingVirtualObject)
-      const cameraRange = moving ? launchTrainCameraRange(refFrame.cameraRange, this.pixelsPerRadian) : refFrame.cameraRange
+      const resolvedHardware = classes.some(c => c.prototype instanceof MovingVirtualObject || c === virtualMassDriverRail)
+      const cameraRange = resolvedHardware ? launchTrainCameraRange(refFrame.cameraRange, this.pixelsPerRadian) : refFrame.cameraRange
       computeVisibleZones(refFrame, cameraPosition, refFrame.visibleZones, cameraRange)
       const visible = refFrame.visibleZones
       const prevVisible = refFrame.prevVisibleZones
@@ -114,14 +115,22 @@ export function defineAnimate () {
       })
     })
 
-    if (this.stashingFacility) {
+    for (const facility of [this.stashingFacility,this.nutStashingFacility].filter(Boolean)) {
       const sledClass = this.movingObjectClass('virtualLaunchSleds')
       const time = sledClass.adjustedTime(frameTime)
       const firstLaunch = MovingVirtualObject.prepopulatedLaunches > 0 ? 1 - MovingVirtualObject.prepopulatedLaunches : 0
       let lastLaunch = Math.floor(time / this.cadence.spacing)
       if (MovingVirtualObject.stagedLaunches > 0) lastLaunch = Math.min(lastLaunch, MovingVirtualObject.stagedLaunches - 1)
-      this.stashingFacility.update({ time, spacing: this.cadence.spacing, firstLaunch, lastLaunch,
-        visible: this.showStashingFacility && (this.stashingFacility.components.sled.visible() || this.stashingFacility.components.nut.visible()) })
+      facility.update({ time, spacing: this.cadence.spacing, firstLaunch, lastLaunch,
+        visible: this.showStashingFacility && Object.values(facility.components).some(component=>component.visible()) })
+    }
+
+    if(this.inlineNutStorage) {
+      const nutClass=this.movingObjectClass('virtualAdaptiveNuts')
+      const time=nutClass.adjustedTime(frameTime)
+      const firstLaunch=MovingVirtualObject.prepopulatedLaunches>0?1-MovingVirtualObject.prepopulatedLaunches:0
+      const lastLaunch=MovingVirtualObject.stagedLaunches>0?MovingVirtualObject.stagedLaunches-1:Math.floor(time/this.cadence.spacing)
+      this.inlineNutStorage.update({time,spacing:this.cadence.spacing,firstLaunch,lastLaunch,visible:this.showStashingFacility})
     }
 
     if (this.spaceportStation) {

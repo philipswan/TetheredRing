@@ -30,6 +30,28 @@ export class ObjectTracker {
     const source = SOURCES[type]
     if (source) {
       const system = source.system === 'launch' ? ctx.launchSystem : ctx.transitSystem
+      if (source.system === 'launch' && system?.activeLaunchIndicesAt && system?.movingObjectFrameAt) {
+        const now = context => context.simTime ?? context.launchSystem?.movingObjectClass?.(source.className)?.refFrames?.[0]?.timeSinceStart ?? 0
+        for (const launchIndex of system.activeLaunchIndicesAt(source.className, now(ctx))) {
+          // Bind to the launch identity, not the old virtual object/reference frame:
+          // changing exaggeration or engineering parameters rebuilds those frames.
+          const frameAt = (dt = 0) => {
+            const context = this.getContext(), launch = context.launchSystem
+            const frame = launch?.movingObjectFrameAt(source.className, launchIndex, now(context) + dt)
+            if (!frame) return null
+            const result = { ...frame, position: frame.position.clone(), forward: frame.forward.clone(), upward: frame.upward.clone() }
+            if (launch.scene) {
+              launch.scene.updateWorldMatrix(true, false)
+              result.position.applyMatrix4(launch.scene.matrixWorld)
+              result.forward.transformDirection(launch.scene.matrixWorld)
+              result.upward.transformDirection(launch.scene.matrixWorld)
+            }
+            return result
+          }
+          yield {type, frame: 'world', launchIndex, getPosition: dt => frameAt(dt)?.position ?? null, getFrame: frameAt}
+        }
+        return
+      }
       if (typeof system?.getTrackableObjects === 'function') {
         for (const entry of system.getTrackableObjects(type)) yield { type, ...entry, frame: source.frame }
         return

@@ -39,3 +39,19 @@ test('animation expands moving-train zones for zoom without expanding static har
   assert.equal(fixedFrame.visibleZones[0], 0, 'static tube/screw visibility stays bounded')
   assert.equal(movingFrame.cameraRange, 200000, 'configured world range is retained')
 })
+
+test('telephoto keeps the separate static upper rail frame visible beside the moving sled', async t=>{
+  const {defineAnimate}=await import('../../src/launcher/launcherAnimate.js')
+  const {virtualMassDriverRail:Rail}=await import('../../src/launcher/MassDriverRail.js')
+  const previous=Object.getOwnPropertyDescriptors(Rail)
+  t.after(()=>Object.defineProperties(Rail,previous))
+  const frame={name:'stagedLaunchRailRefFrame',cameraRange:200000,numZones:1,
+    wedges:[{virtualMassDriverRails:[]}],curve:{numZones:[1],startZone:[0],
+      superCurves:[{getStartFinishZoneIndices:(_,range)=>range>=230000?[0,1]:[]}]}}
+  Rail.refFrames=[frame];Rail.isVisible=true
+  const launch={refFrames:[frame],objectClasses:[Rail],glow:{update(){}},frozenTimeSinceStart:0,
+    pixelsPerRadian:720/(2*Math.tan(1.4*Math.PI/360))}
+  defineAnimate().call(launch,0,{},1)
+  assert.equal(frame.visibleZones[0],1,'upper track stays modeled at the reported 1.4 degree FOV')
+  assert.equal(frame.cameraRange,200000)
+})

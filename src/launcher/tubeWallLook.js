@@ -60,10 +60,10 @@ float tubeNoise(vec2 p, float period) {
   float toJoint = abs(along - ${PANEL_LENGTH.toFixed(1)} * floor(along / ${PANEL_LENGTH.toFixed(1)} + 0.5));
   float jointWidth = max(fwidth(along), 1e-4);
   float joint = (1.0 - smoothstep(0.02, 0.02 + jointWidth, toJoint)) * min(1.0, 0.05 / jointWidth);
-  float alpha = diffuseColor.a * (1.0 + 0.35 * streak * streakDetail + 0.3 * mottle) + 0.1 * joint;
+  float alpha = diffuseColor.a * (1.0 + 0.35 * streak * streakDetail + 0.3 * mottle) + 0.1 * joint * (opacity / 0.15);
   // More opaque at grazing angles, as glass is.
   float facing = abs(dot(normal, normalize(vViewPosition)));
-  alpha = mix(alpha, ${GRAZING_OPACITY.toFixed(2)}, pow(1.0 - facing, 4.0));
+  alpha = mix(alpha, ${GRAZING_OPACITY.toFixed(2)} * (opacity / 0.15), pow(1.0 - facing, 4.0));
   diffuseColor.a = clamp(alpha, 0.0, 1.0);
   diffuseColor.rgb *= 1.0 + 0.06 * streak * streakDetail;
 }`)

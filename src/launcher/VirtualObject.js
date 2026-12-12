@@ -212,6 +212,7 @@ export class MovingVirtualObject extends VirtualObject {
   static launcherStartDelayInSeconds = 0
   static launchStride = 1         // Only every launchStride-th launch is shown (see launcher.updateLaunchStride)
   static prepopulatedLaunches = 0 // Include launches before t=0, as in the original launcher presets.
+  static inlineStorageLaunchLimit = Infinity
   static stagedLaunches = 0       // Finite staged queue; 0 retains the repeating launch cadence.
   static queueMotion = null
   static egress = null            // { duration, distance, endSpeed } (launchCadence.js), shared by every moving class; set by the launcher
@@ -239,7 +240,16 @@ export class MovingVirtualObject extends VirtualObject {
 
   // Launch indices in flight (or leaving the terminal) at adjusted time `adj` on a trajectory lasting
   // `duration` seconds.
-  static activeLaunchIndices(adj, duration) {
+  static activeLaunchIndices(adj,duration) {
+    const first=MovingVirtualObject.prepopulatedLaunches>0?1-MovingVirtualObject.prepopulatedLaunches:0
+    const stride=MovingVirtualObject.stagedLaunches>0||MovingVirtualObject.prepopulatedLaunches>0?1:Math.max(1,this.launchStride|0)
+    const limit=MovingVirtualObject.inlineStorageLaunchLimit
+    const last=first+(limit-1)*stride
+    const scheduleTime=Number.isFinite(limit)?Math.min(adj,last*this.tInc):adj
+    return this.unrestrictedActiveLaunchIndices(scheduleTime,duration).filter(k=>(k-first)/stride<limit&&adj-k*this.tInc<=duration)
+  }
+
+  static unrestrictedActiveLaunchIndices(adj, duration) {
     const indices = []
     if (!(this.numObjects > 0) || !Number.isFinite(adj)) return indices
     if (MovingVirtualObject.stagedLaunches > 0) {
@@ -397,12 +407,12 @@ export function pathZoneIndex(path, deltaT) {
 // Before the path (deltaT < 0, leaving the terminal: MovingVirtualObject.egress), the object is on the
 // line of the path's start, `egress` behind it, and the result has egress: true and a negative distance.
 // After the path's duration, an object whose path has a fallBack is falling back down it (fallingBack: true).
-export function curveFrameAtTime(path, deltaT, useT = false) {
+export function curveFrameAtTime(path, deltaT, useT = false, launchIndex) {
   if (path.continuation && deltaT >= (path.continuationStartTime ?? path.getDuration())) return path.continuation(deltaT)
   if (deltaT < 0) {
     const f = curveFrameAtTime(path, 0, useT)
     const behind = MovingVirtualObject.stagedLaunches > 0
-      ? queuedTrainState(deltaT, MovingVirtualObject.queueMotion).behind
+      ? queuedTrainState(deltaT, MovingVirtualObject.queueMotion, launchIndex).behind
       : egressDistanceBehind(deltaT, MovingVirtualObject.egress)
     f.point.addScaledVector(f.forward, -behind)
     f.distance -= behind

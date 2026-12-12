@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { queuedTrainState } from '../../src/launcher/launchQueue.js'
+import { queuedTrainState, queueClearanceTime } from '../../src/launcher/launchQueue.js'
 const config = { period: 20, spacing: 63, advanceDelay: 2, advanceDuration: 10 }
-const state = (k, t) => queuedTrainState(t - k * config.period, config)
+const state = (k, t) => queuedTrainState(t - k * config.period, config,k)
 const near = (a,b,tol=1e-7) => assert.ok(Math.abs(a-b)<tol, `${a} != ${b}`)
 
 test('wait 2 seconds, advance one slot over 10 seconds, then hold 8 seconds', () => {
@@ -44,4 +44,25 @@ test('waiting trains retain their spacing, move monotonically, and rewind determ
   const saved=state(3,7)
   state(3,55); state(3,0)
   assert.deepEqual(state(3,7),saved)
+})
+
+test('the countdown holds every staged train at its original slot without a phantom departure',()=>{
+  for(const t of [-60,-20,-5,-0.001])for(const k of [0,1,2,3]) {
+    assert.deepEqual(state(k,t),{behind:k*63,speed:0,acceleration:0})
+  }
+})
+
+test('queue clearance includes the slow feeder before acceleration and grows with displayed length',()=>{
+  const path={superCurves:[
+    {getLength:()=>20,getDuration:()=>10,tTod:t=>2*t},
+    {getLength:()=>4000,getDuration:()=>10,tTod:t=>2*t+39.8*t*t},
+  ]}
+  near(queueClearanceTime(path,10),5)
+  near(queueClearanceTime(path,20),10)
+  near(queueClearanceTime(path,4020),20)
+  const delay=queueClearanceTime(path,100)
+  assert.ok(delay>10)
+  const config={period:delay+10,spacing:100,advanceDelay:delay,advanceDuration:10}
+  for(const t of [0,2,5,10,delay])near(queuedTrainState(t-config.period,config,1).behind,100)
+  assert.ok(queuedTrainState(delay+5-config.period,config,1).speed>0)
 })

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
 import { createParameterDefinitions } from '../../src/params/parameterDefinitions.js'
 import { ParameterStore } from '../../src/params/ParameterStore.js'
+import { applyPreset } from '../../src/presets/presets.js'
 import { SpaceportLauncher } from '../../src/presets/SpaceportLauncher.js'
 import { launchQueueInfrastructure } from '../../src/launcher/launchQueue.js'
 import { adaptiveNutBodyEnvelope, launchTrainOffsets } from '../../src/launcher/launchAssemblyLayout.js'
@@ -63,4 +64,23 @@ test('exaggeration works without a calibrated preset, defaults to 1X, and R only
   assert.equal(store.derived.launcherVisualRadiusScale.value, 1000)
   assert.equal(store.derived.launcherVisualLengthScale.value, 1000)
   assert.equal(store.derived.vehicleInTubeCameraRange.value, store.definitions.vehicleInTubeCameraRange.value * 1000)
+})
+
+test('non-staged New Zealand trains receive an exaggeration-sized entrance extension',()=>{
+  const definitions=createParameterDefinitions();applyPreset('newZealandLauncher',definitions,{})
+  definitions.launcherStagedLaunches.value=0
+  const store=new ParameterStore(definitions)
+  const entrance=new LineSuperCurve3(new Vector3(),new Vector3(0,100,0))
+  for(const x of [1,100,1000,1]) {
+    store.set('visualExaggerationX',x);store.derive()
+    const p=store.derived,extension=launchQueueInfrastructure(p,entrance)
+    assert.equal(p.launcherStagedLaunches.value,0)
+    if(x===1){assert.equal(extension,null);continue}
+    const pivot=launchTrainOffsets(p).vehicleForward+(p.launchVehicleBodyLength.value+p.launchVehicleNoseconeLength.value)/2
+    const rear=pivot+(adaptiveNutBodyEnvelope(p).aft-pivot)*p.launcherVisualLengthScale.value
+    assert.equal(extension.physicalTubeLength,0)
+    assert.ok(extension.tubeLength>0)
+    assert.ok(extension.curve.startPoint.y<rear)
+    assert.equal(extension.curve.endPoint.y,0)
+  }
 })

@@ -584,8 +584,8 @@ export class ShotController {
     this.changed()
   }
 
-  // Changes keyframe settings. Changing its anchors keeps its view at its own moment; what changes is
-  // how the view moves with the objects at other moments.
+  // Changing the camera anchor preserves its view. Explicitly choosing a moving
+  // look-at object aims at its centre instead of carrying over a world-space aim offset.
   setKeyframeProps(i, patch) {
     const key = this.keyframes[i]
     if (!key) return
@@ -596,6 +596,9 @@ export class ShotController {
       if ('lookAt' in patch) {
         if (!patch.lookAt || sameAnchor(patch.lookAt, key.anchor)) delete key.lookAt
         else key.lookAt = clone(patch.lookAt)
+      }
+      if ('lookAt' in patch && !isWorldAnchor(patch.lookAt)) {
+        world.target = [...this.resolver.frameAt(key.lookAt ?? key.anchor, simTime).origin]
       }
       this.resolver.localizeKey(key, world, simTime)
     }

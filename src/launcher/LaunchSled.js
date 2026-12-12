@@ -57,7 +57,7 @@ export class virtualLaunchSled extends MovingVirtualObject {
   static isDynamic = true
 
   static signatureOf(dParamWithUnits) {
-    return parameterSignature(dParamWithUnits, ['launchSled', 'launchSystem', 'launchVehicleRadius', 'launchVehicleScaleFactor', 'launchVehicleBodyLength',
+    return parameterSignature(dParamWithUnits, ['launcherArchitecture', 'launchSled', 'launchSystem', 'launchVehicleRadius', 'launchVehicleScaleFactor', 'launchVehicleBodyLength',
       'launchVehicleUpwardsOffset', 'launchVehicleSidewaysOffset', 'launchVehicleForwardsOffset', 'launchRailUpwardsOffset',
       'launcherMassDriverRail', 'adaptiveNutBodyLength', 'adaptiveNutGrapplerLength', 'adaptiveNutGrapplerBallJointRadius'], ['CameraRange'])
   }
@@ -88,7 +88,7 @@ export class virtualLaunchSled extends MovingVirtualObject {
 
   frameAt(refFrame, deltaT) {
     const v = virtualLaunchSled
-    const f = curveFrameAtTime(refFrame.curve, deltaT, false)
+    const f = curveFrameAtTime(refFrame.curve, deltaT, false, this.launchIndex)
     const forward = f.forward
     const upward = f.upward
     const rightward = new THREE.Vector3().crossVectors(forward, upward)

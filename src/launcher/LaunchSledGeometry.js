@@ -1,3 +1,4 @@
+import { separateNutRecovery } from './separateNutRecovery.js'
 import * as THREE from 'three'
 import { launchBodyColors, launchTrainOffsets } from './launchAssemblyLayout.js'
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -24,7 +25,7 @@ export function launchSledLayout(params) {
     thickness, clearance, vehicleRadius, vehicleX, vehicleZ, railX, railTop, railBottom, railHalfWidth,
     // The original renderer narrowed the OBJ to 60%, giving a 1.968 m body.
     halfWidth: Math.max(p('launchSledWidth') / 2, vehicleRadius * 0.82, railHalfWidth + clearance + thickness),
-    top, bottom, centreZ: (top + bottom) / 2 }
+    top, bottom, centreZ: separateNutRecovery(params) ? 2 * vehicleZ - (top + bottom) / 2 : (top + bottom) / 2 }
 }
 
 // Measured transverse construction sections of LaunchSled.obj, in metres.
@@ -103,7 +104,7 @@ export function createLaunchSledGeometry({ width, length, height }) {
 
 // A closed rail-embracing section. The opening below clears the existing rail
 // pedestal (half the rail width), while inward lips capture the rail shoulders.
-export function createRailWrappingSledGeometry(d) {
+function railWrappingSledSection(d) {
   const inner = d.railHalfWidth+d.clearance
   const slot = d.railHalfWidth/2+d.clearance
   const roof = d.railTop+d.clearance, under = d.railBottom-d.clearance
@@ -121,6 +122,22 @@ export function createRailWrappingSledGeometry(d) {
     [inner,roof],[-inner,roof],[-inner,under],[-slot,under],[-slot,d.bottom],[-d.halfWidth,d.bottom]]) {
     points.push(new THREE.Vector2(d.railX+x,z))
   }
+  return {points,topCount}
+}
+
+export function launchSledFrontalArea(params) {
+  const {points}=railWrappingSledSection(launchSledLayout(params))
+  let twiceArea=0
+  for(let i=0;i<points.length;i++) {
+    const a=points[i],b=points[(i+1)%points.length]
+    twiceArea+=a.x*b.y-b.x*a.y
+  }
+  return Math.abs(twiceArea)/2*params.launchSystemRightwardScaleFactor.value*
+    params.launchSystemUpwardScaleFactor.value
+}
+
+export function createRailWrappingSledGeometry(d) {
+  const {points,topCount}=railWrappingSledSection(d)
   // This contour runs clockwise: the top is followed by the right capture arm,
   // the rail pocket, then the left capture arm.
   const positions = [], indices = [], n = points.length, rings = 48
@@ -155,6 +172,10 @@ export function createLaunchSledBody(params) {
   body.name = 'body'
   const mesh = new THREE.Mesh(createRailWrappingSledGeometry(launchSledLayout(params)),
     new THREE.MeshPhongMaterial({color:launchBodyColors.sled}))
+  if (separateNutRecovery(params)) {
+    mesh.scale.z = -1
+    mesh.position.z = 2 * launchSledLayout(params).vehicleZ
+  }
   mesh.name = 'referenceBody'; mesh.castShadow = true
   body.add(mesh)
   return body

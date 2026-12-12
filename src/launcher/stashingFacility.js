@@ -27,12 +27,13 @@ export function stashingRampStation(profile, portalDistance = null) {
 // and the full crane sweep. Its floor follows the lowest receiving geometry;
 // its roof follows the highest lifted assembly, with only working clearance.
 export function planStashingStorage({ capacity, halfSizes, stopCentres, tubeRadius,
-  screwTop = 0, tubeTop = tubeRadius, tubeBounds = null, side = 1 }) {
-  const slots = { nut: [], sled: [] }, transferHeights = {}
+  screwTop = 0, railTop = -Infinity, tubeTop = tubeRadius, tubeBounds = null, side = 1 }) {
+  const kinds=Object.keys(halfSizes)
+  const slots = Object.fromEntries(kinds.map(kind=>[kind,[]])), transferHeights = {}
   const bounds = new THREE.Box3(), transferBounds = new THREE.Box3()
   const include = (box, centre, halfSize) => box.union(new THREE.Box3().setFromCenterAndSize(centre,
     halfSize.clone().multiplyScalar(2)))
-  for (const kind of ['nut', 'sled']) include(bounds, stopCentres[kind], halfSizes[kind])
+  for (const kind of kinds) include(bounds, stopCentres[kind], halfSizes[kind])
   const tube = tubeBounds?.clone() ?? new THREE.Box3(
     new THREE.Vector3(-tubeRadius, bounds.min.y, -tubeRadius),
     new THREE.Vector3(tubeRadius, bounds.max.y, tubeTop))
@@ -40,7 +41,7 @@ export function planStashingStorage({ capacity, halfSizes, stopCentres, tubeRadi
   const storageFloor = bounds.min.z - STASH_PARKING_CLEARANCE
   let edge = (side > 0 ? bounds.max.x : -bounds.min.x) + STASH_PARKING_CLEARANCE
   let parkedTop = -Infinity
-  for (let i = 0; i < capacity; i++) for (const kind of ['nut', 'sled']) {
+  for (let i = 0; i < capacity; i++) for (const kind of kinds) {
     const half = halfSizes[kind]
     const centre = new THREE.Vector3(side * (edge + half.x), stopCentres[kind].y,
       storageFloor + STASH_PARKING_CLEARANCE + half.z)
@@ -49,9 +50,9 @@ export function planStashingStorage({ capacity, halfSizes, stopCentres, tubeRadi
     parkedTop = Math.max(parkedTop, centre.z + half.z)
     edge += 2 * half.x + STASH_PARKING_CLEARANCE
   }
-  for (const kind of ['nut', 'sled']) {
+  for (const kind of kinds) {
     const half = halfSizes[kind]
-    const height = Math.max(tube.max.z, tubeTop, screwTop, parkedTop) + half.z + STASH_PARKING_CLEARANCE
+    const height = Math.max(tube.max.z, tubeTop, screwTop, railTop, parkedTop) + half.z + STASH_PARKING_CLEARANCE
     transferHeights[kind] = Math.max(stopCentres[kind].z, height)
     include(transferBounds, stopCentres[kind], half)
     const raised = stopCentres[kind].clone(); raised.z = transferHeights[kind]
@@ -136,7 +137,7 @@ export async function mountainPortalDistance({ length, clearanceAt, samples = 64
 }
 
 export class StashingFacility {
-  constructor({ parent, frame, capacity, tubeRadius, screwTop = 0, tubeTop = tubeRadius, obstacleBoundsAtRange, side = 1, components }) {
+  constructor({ parent, frame, capacity, tubeRadius, screwTop = 0, railTop = -Infinity, displayRailTop = railTop, tubeTop = tubeRadius, obstacleBoundsAtRange, side = 1, components }) {
     this.components = components
     this.capacity = capacity
     this.entries = new Map()
@@ -146,8 +147,8 @@ export class StashingFacility {
     this.root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(frame.rightward, frame.forward, frame.upward))
     parent.add(this.root)
     const inverse = this.root.quaternion.clone().invert()
-    const halfSizes = {}, visualHalfSizes = {}, stopCentres = {}
-    for (const kind of ['nut', 'sled']) {
+    const halfSizes = {}, visualHalfSizes = {}, stopCentres = {}, visualStopCentres = {}
+    for (const kind of Object.keys(this.components)) {
       const component = components[kind]
       const model = component.create()
       component.pose(model)
@@ -167,16 +168,20 @@ export class StashingFacility {
       component.startOrientation = orientation
       stopCentres[kind] = position.add(component.localCentre.clone().applyQuaternion(orientation))
       component.startCentre = stopCentres[kind]
+      const worldCentre=stopCentres[kind].clone().applyQuaternion(this.root.quaternion).add(frame.point)
+      visualStopCentres[kind]=(component.displayCentre?.(worldCentre)??worldCentre)
+        .sub(frame.point).applyQuaternion(inverse)
+      component.displayStartCentre=visualStopCentres[kind]
       component.release(model)
     }
     let tubeBounds = null
     if (obstacleBoundsAtRange) {
-      const lo = Math.min(...['nut', 'sled'].map(kind => stopCentres[kind].y - halfSizes[kind].y))
-      const hi = Math.max(...['nut', 'sled'].map(kind => stopCentres[kind].y + halfSizes[kind].y))
+      const lo = Math.min(...Object.keys(this.components).map(kind => stopCentres[kind].y - halfSizes[kind].y))
+      const hi = Math.max(...Object.keys(this.components).map(kind => stopCentres[kind].y + halfSizes[kind].y))
       tubeBounds = obstacleBoundsAtRange(lo, hi)
       tubeTop = tubeBounds.max.z
     }
-    this.layoutInput = { halfSizes, stopCentres, tubeRadius, screwTop, tubeTop, tubeBounds, side }
+    this.layoutInput = { halfSizes, stopCentres, tubeRadius, screwTop, railTop, tubeTop, tubeBounds, side }
     this.plan = planStashingStorage({ capacity, ...this.layoutInput })
     // A separate display plan keeps exaggerated models inside the displayed box
     // without changing physical storage dimensions, terrain fitting or stop positions.
@@ -186,7 +191,7 @@ export class StashingFacility {
       visualTube.min.x -= tubeRadius * (radiusScale - 1); visualTube.max.x += tubeRadius * (radiusScale - 1)
       visualTube.min.z -= tubeRadius * (radiusScale - 1); visualTube.max.z += tubeRadius * (radiusScale - 1)
     }
-    this.visualLayoutInput = {...this.layoutInput, halfSizes: visualHalfSizes,
+    this.visualLayoutInput = {...this.layoutInput, halfSizes: visualHalfSizes, stopCentres: visualStopCentres, railTop: displayRailTop,
       tubeRadius: tubeRadius * radiusScale, tubeTop: tubeTop * radiusScale, tubeBounds: visualTube,
       screwTop: screwTop * radiusScale}
     this.visualPlan = planStashingStorage({capacity, ...this.visualLayoutInput})
@@ -216,7 +221,7 @@ export class StashingFacility {
       this.box.position.copy(this.visualPlan.centre)
     }
     for (let k = firstLaunch; k <= lastLaunch; k++) {
-      for (const kind of ['nut', 'sled']) {
+      for (const kind of Object.keys(this.components)) {
         const component = this.components[kind]
         const elapsed = time - k * spacing - component.stopTime
         if (elapsed < 0 || !component.visible()) continue
@@ -230,7 +235,7 @@ export class StashingFacility {
           entry = { model, component }
           this.entries.set(key, entry)
         }
-        const pose = stashingTransferPose({ startCentre: component.startCentre,
+        const pose = stashingTransferPose({ startCentre: component.displayStartCentre,
           startOrientation: component.startOrientation, targetCentre: this.visualPlan.slots[kind][k - firstLaunch],
           transferHeight: this.visualPlan.transferHeights[kind], elapsed })
         resetLauncherVisualScale(entry.model)

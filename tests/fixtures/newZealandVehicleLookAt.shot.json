@@ -1,0 +1,105 @@
+{
+  "format": "tethered-ring-shot",
+  "version": 2,
+  "name": "New Zealand Launcher Exaggerated",
+  "createdAt": "2026-12-10T07:57:28.957Z",
+  "preset": "newZealandLauncher",
+  "parameters": {
+    "sunDayOfYear": 215,
+    "sunTimeOfDayUTC": 24,
+    "showOcean": false,
+    "visualExaggerationX": 50,
+    "underwaterVisibility": 100000,
+    "earthTextureOpacity": 0.25,
+    "structureGlowDistance": 1000000
+  },
+  "simulation": {
+    "startTime": 0,
+    "animationState": {
+      "transit": {
+        "version": 1,
+        "channels": {
+          "transitVehicles": {
+            "running": true,
+            "timeOffset": 0,
+            "frozenTime": 0
+          },
+          "elevatorCars": {
+            "running": true,
+            "timeOffset": 0,
+            "frozenTime": 0
+          },
+          "movingRings": {
+            "running": true,
+            "timeOffset": 0,
+            "frozenTime": 0
+          }
+        }
+      },
+      "launcher": {
+        "frozenTimeSinceStart": 0
+      },
+      "tubeDeploymentAlpha": 1,
+      "logoTimerDone": true
+    }
+  },
+  "camera": {
+    "interpolation": "smooth",
+    "keyframes": [
+      {
+        "time": 0,
+        "anchor": {
+          "type": "world"
+        },
+        "speed": 5,
+        "ease": false,
+        "motion": "auto",
+        "fov": 1.8,
+        "position": [
+          359507.1799288243,
+          -4241864.400155447,
+          -4850731.938118658
+        ],
+        "target": [
+          29.737618645665634,
+          1576.480177560112,
+          4777.643232763779
+        ],
+        "up": [
+          0.15628674903520354,
+          -0.6110251167640479,
+          -0.7760301274818452
+        ],
+        "orbitUp": [
+          0.15628674903520354,
+          -0.6110251167640479,
+          -0.7760301274818452
+        ],
+        "lookAt": {
+          "type": "launchVehicle",
+          "launchIndex": 0,
+          "orient": "follow"
+        }
+      }
+    ]
+  },
+  "parameterTracks": {},
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "duration": 71.15,
+    "codec": "av1",
+    "container": "mp4",
+    "bitrateMbps": null,
+    "waitForTerrain": true,
+    "motionBlur": "off",
+    "motionBlurSamples": 16,
+    "motionBlurMaxStep": 1,
+    "motionBlurMaxPixels": 2,
+    "motionBlurMaxSamples": 1024,
+    "motionBlurJitter": false,
+    "shutterAngle": 360,
+    "supersample": 1
+  }
+}

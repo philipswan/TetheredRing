@@ -1,3 +1,4 @@
+import { createForkTubeGeometry } from './forkTubeGeometry.js'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CatmullRomSuperCurve3 } from '../curves/SuperCurves.js'
@@ -132,13 +133,13 @@ export class massDriverTubeModel {
     //this.massDriverTubeMaterial1 = new THREE.MeshPhongMaterial( {side: THREE.FrontSide, color: 0x7fffff, transparent: true, opacity: 1, shininess: 0.5} )
     
     // The wall: clear, with a faint surface (see tubeWallLook.js).
-    this.massDriverTubeMaterial1 = withTubeWallLook(new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, transparent: true, opacity: 0.15, shininess: 0.5} ))
+    this.massDriverTubeMaterial1 = withTubeWallLook(new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, transparent: true, opacity: this.opacity, shininess: 0.5} ))
     //this.massDriverTubeMaterial1 = new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, shininess: 0.5} )
 
     this.massDriverTubeMaterial2 = new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, transparent: true, opacity: 0.5, shininess: 0.5, color: 0x000000} )
     this.massDriverTubeMaterial3 = new THREE.MeshPhongMaterial( { side: THREE.FrontSide, shininess: 0.5} )
     this.massDriverTubeMaterial4 = new THREE.MeshPhongMaterial( { side: THREE.FrontSide, transparent: true, opacity: 0.5, shininess: 0.5} )
-    this.massDriverTubeMaterial5 = new THREE.LineBasicMaterial( { color: 0x4897f8, transparent: true, opacity: 0.5 })
+    this.massDriverTubeMaterial5 = new THREE.LineBasicMaterial( { color: 0x4897f8, transparent: true, opacity: Math.min(1, 0.5 * this.opacity / 0.15) })
     // The far-away line (see createModel's PixelLOD) is drawn over the sea surface. Under the sea
     // it fades out by the water in front of it (seaDarkening.js's vSeaFog), as the structure lines do,
     // rather than darkening: towards the horizon the water hides it, and a dark line would show over the
@@ -203,6 +204,9 @@ export class massDriverTubeModel {
   }
 
   update(dParamWithUnits) {
+    this.opacity = Math.max(0, Math.min(1, dParamWithUnits.launcherTubeOpacity?.value ?? 0.15))
+    if (this.massDriverTubeMaterial1) this.massDriverTubeMaterial1.opacity = this.opacity
+    if (this.massDriverTubeMaterial5) this.massDriverTubeMaterial5.opacity = Math.min(1,0.5*this.opacity/0.15)
     this.massDriverTubeSegments = dParamWithUnits['numVirtualMassDriverTubes'].value
     this.radius = dParamWithUnits['launcherMassDriverTubeInnerRadius'].value
     this.visualRadiusScale = dParamWithUnits.launcherVisualRadiusScale?.value ?? 1
@@ -244,7 +248,7 @@ export class massDriverTubeModel {
     if ((res.relevantCurve.name!='elevatedEvacuatedTube') && (res.relevantCurve.name!='coiledElevatedEvacuatedTube')) {
       // Not elevated evacuated tube
       exagerateTubeFactor = this.exagerateNonElevatedTubeFactor
-      modelLengthSegments = 4
+      modelLengthSegments = curve.tubeFork ? 128 : 4
       aboveGround = false
     }
     else {
@@ -263,7 +267,8 @@ export class massDriverTubeModel {
     // We need to define a curve for this segment of the mass driver, and then use that curve to create a tube geometry for this model
     for (let i = 0; i<=modelLengthSegments; i++) {
       const modelsCurvePosition = (segmentIndex + i/modelLengthSegments) / this.massDriverTubeSegments
-      tubePoints.push(curve.getPointAt(modelsCurvePosition).sub(refPoint).applyQuaternion(orientation))
+      const tubeStation = curve.tubeProfileAt?.(modelsCurvePosition)
+      tubePoints.push((tubeStation?.centre ?? curve.getPointAt(modelsCurvePosition)).sub(refPoint).applyQuaternion(orientation))
     }
 
     const massDriverSegmentCurve = new CatmullRomSuperCurve3(tubePoints)
@@ -271,6 +276,38 @@ export class massDriverTubeModel {
     // const lodEnabled = false
     // if (!lodEnabled) {
       massDriverTubeGeometry = addTubeCoordinates(new THREE.TubeGeometry(massDriverSegmentCurve, modelLengthSegments, this.radius * exagerateTubeFactor, modelRadialSegments, false), tubeSegmentLength)
+      if (curve.tubeProfileAt) {
+        massDriverTubeGeometry.dispose()
+        const a = segmentIndex / this.massDriverTubeSegments, b = (segmentIndex + 1) / this.massDriverTubeSegments
+        const fractions = Array.from({length:modelLengthSegments+1}, (_,i)=>a+(b-a)*i/modelLengthSegments)
+        const rampStart = curve.superCurves.slice(0, curve.superCurves.findIndex(c=>c.name==='launchRampCurve1')).reduce((sum,c)=>sum+c.getLength(),0)
+        // Preserve the short transition exactly, even when a display chunk spans kilometres.
+        for(let i=0;i<=64;i++) {
+          const u=(rampStart+curve.tubeFork.start+(curve.tubeFork.end-curve.tubeFork.start)*i/64)/curve.getLength()
+          if(u>a&&u<b) fractions.push(u)
+        }
+        const splitU=(rampStart+curve.tubeFork.end)/curve.getLength()
+        for(const distance of [curve.tubeFork.end,curve.tubeFork.end+10*curve.tubeFork.radius]) {
+          const u=(rampStart+distance)/curve.getLength()
+          if(u>a&&u<b) fractions.push(u)
+        }
+        const stations=[]
+        for(const u of [...new Set(fractions)].sort((x,y)=>x-y)) {
+          const station=curve.tubeProfileAt(u)
+          const common=u<=splitU&&u>=(rampStart+curve.tubeFork.start)/curve.getLength()
+          const atSplit=Math.abs(u-splitU)<1e-12
+          const profile=atSplit?curve.tubeFork.at(curve.tubeFork.end):station
+          const forward=common?curve.tubeFork.at(Math.min(curve.tubeFork.end,(u*curve.getLength()-rampStart)+0.1)).centre
+            .sub(curve.tubeFork.at(Math.max(curve.tubeFork.start,(u*curve.getLength()-rampStart)-0.1)).centre).normalize():curve.getTangentAt(u)
+          stations.push({...profile,centre:profile?.centre??curve.getPointAt(u),radius:profile?.radius??this.radius,
+            up:curve.getNormalAt(u),forward,along:(u-a)/(b-a)})
+          if(atSplit) stations.push({centre:curve.getPointAt(u),radius:curve.tubeFork.radius,up:curve.getNormalAt(u),
+            forward:curve.getTangentAt(u),along:(u-a)/(b-a),breakBefore:true})
+        }
+        massDriverTubeGeometry=addTubeCoordinates(createForkTubeGeometry(stations,{
+          origin:refPoint,orientation,scale:exagerateTubeFactor
+        }),tubeSegmentLength)
+      }
       massDriverTubeMaterial = this.massDriverTubeMaterial1
     // }
     // else {
