@@ -53,6 +53,86 @@ Open the URL Vite prints (usually http://localhost:5173/). Useful URL parameters
 | `?quality=auto\|high\|balanced\|low` | Graphics quality (see below). Without it, the last choice is remembered. |
 | `?msaa=off` | No multisample antialiasing on the canvas (on by default). About 20% faster per frame at 1920 × 1080 on a desktop GPU; for weak graphics. Recordings can still be supersampled. |
 
+## Extra Setup Needed for Writing Asset Files
+
+(Most developers can skip this section)
+Asset files (which are stored in the 'assets' folder) are too large and numerous to store on GitHub in the same way as code. This project uses Git Large File Storage (Git LFS) to store the actual files in a Cloudflare R2 account, while GitHub stores small pointers to them. Read access is configured automatically when you clone the project; however, write access requires the additional setup steps below.
+
+**Warning: There is only one shared R2 asset store for this project. Asset uploads are currently not protected by the normal reviewed pull request process: writes go to the shared store even when you work on your own branch or fork. Only make changes under `assets/` if you really know what you are doing.**
+
+1. Ask a project maintainer to log in to the Cloudflare account and create an R2 S3 API token with **Object Read & Write** permission scoped to `project-atlantis-assets`.
+
+2. Receive your private `<WRITE_ACCESS_KEY_ID>` and `<WRITE_SECRET_ACCESS_KEY>` from the project maintainer. Keep these secret: never share them or check them in.
+
+3. Open a command terminal and navigate to your clone's root directory:
+
+   ```sh
+   cd "path/to/TetheredRing"
+   ```
+
+   Replace `path/to/TetheredRing` with the location of your clone.
+
+4. Enter the following command to configure Git LFS uploads for this clone. Replace `<WRITE_ACCESS_KEY_ID>` and `<WRITE_SECRET_ACCESS_KEY>` with the values supplied by the maintainer, including removing the angle brackets:
+
+   ```sh
+   git config --local lfs.pushurl "https://<WRITE_ACCESS_KEY_ID>:<WRITE_SECRET_ACCESS_KEY>@git-lfs-s3-proxy.pages.dev/613463f5407612f8735a18439fb8d291.r2.cloudflarestorage.com/project-atlantis-assets/threejs-simulation/assets"
+   ```
+
+   This command works in PowerShell and POSIX shells. It saves the credentials locally in `.git/config` and leaves the shared read-only `.lfsconfig` unchanged. Repeat this setup for each new clone. Keep `.git/config` and any shell history containing the command private.
+
+5. Open [assets/MyFavoriteQuote.md](assets/MyFavoriteQuote.md) in your editor. Add your favorite quote above the indicated line. Save the file. This small practice file is tracked by Git LFS, just like the project's larger assets.
+
+6. Check in your change and push it to test your asset write access:
+
+   ```sh
+   git add assets/MyFavoriteQuote.md
+   git commit -m "Add my favorite quote"
+   git push
+   ```
+
+   A successful push uploads your updated quote file to Cloudflare R2 and the commit to GitHub. You can now add, commit and push other asset files in the same way.
+
+### Troubleshooting asset uploads
+
+- **`403 AccessDenied` or an authorization error:** repeat step 4 with your write credentials. Ask the maintainer to confirm that the token is active and has **Object Read & Write** permission for `project-atlantis-assets`. Logging into Cloudflare or Wrangler alone does not configure Git LFS.
+- **Git LFS is unavailable or assets contain only pointer text:** run `npm run setup`, then retry.
+- **Git asks you to set an upstream branch:** run `git push -u origin YOUR_BRANCH`, replacing `YOUR_BRANCH` with your branch name. Use your fork as `origin` if you do not have permission to push branches to the main GitHub repository.
+
+Keep credentials private. Raw LFS configuration and upload error logs can contain secrets or signed URLs; redact them before sharing.
+
+### Pull requests containing asset changes
+
+**If you create or modify files under the `assets/` folder, you will need R2 write access to submit those changes through the normal pull request workflow because preparing a pull request involves pushing your branch to GitHub. During that push, Git LFS must upload the new asset contents to Cloudflare R2.** GitHub permission to push to your branch or fork is separate from permission to upload assets to the project's Cloudflare R2 bucket. Forking this repository does not give you R2 write access.
+
+For example, you might generate sharper terrain tiles for New Zealand and replace files in `assets/new_zealand/`, or add your favorite quote to `assets/MyFavoriteQuote.md`. Both change LFS-tracked files and require their new contents to be uploaded to R2.
+
+With the write setup above completed:
+
+1. Create a branch for your change:
+
+   ```sh
+   git switch -c improve-new-zealand-terrain
+   ```
+
+2. Generate or edit the asset files, then commit and push them:
+
+   ```sh
+   git add assets/new_zealand
+   git commit -m "Improve New Zealand terrain tiles"
+   git push -u origin improve-new-zealand-terrain
+   ```
+
+   Here, `origin` must be a GitHub repository you can push to, such as your fork. The local `lfs.pushurl` still sends the asset contents to the project's shared R2 bucket.
+
+3. Open a pull request on GitHub from that branch to the project's target branch. Reviewers fetch your branch and run `git lfs pull` to inspect the assets locally.
+
+Git commits contain small pointers identifying each asset by its SHA-256 hash and size; the actual bytes live separately in R2. Git LFS uploads those bytes when you push, before anyone reviews or merges the pull request. Only trusted contributors should receive bucket write access. A rejected pull request does not automatically remove its uploaded objects.
+
+**If you do not have R2 write access**, arrange a separate transfer of the actual changed files to a project maintainer. You can prepare the commits, but the normal push will fail when it tries to upload new asset contents. The maintainer-assisted workflow can skip that upload to publish the pointers, then have the maintainer verify and upload the corresponding files. Opening or merging a pull request containing only pointers does not copy missing files into R2; the maintainer should confirm the assets can be downloaded before merging. Never commit write credentials or expose them to untrusted pull-request automation.
+
+See [the asset upload documentation](docs/ASSETS.md#committing-lfs-data-without-uploading-it) for the maintainer-assisted workflow, and [Cloudflare's R2 credential setup](https://developers.cloudflare.com/r2/get-started/s3/) for token creation.
+
+
 ### Graphics quality
 
 **Scene → Graphics quality** trades rendering resolution for speed:
@@ -108,7 +188,7 @@ To view the current preset without an automatically recovered shot overriding it
 
 ### Procedural launch vehicles and sleds
 
-Vehicle hulls, noses, fins and engine nozzles are generated from the configured dimensions in metres. The nose has its own configured length; nozzle and fin radii follow vehicle radius. Sleds use a single procedural body with the original model�s proportions and rounded end relief. The upper recess follows the launch vehicle hull radius with running clearance. The underside embraces the rail with side arms and inward capture lips; a central opening clears its support pedestal. The rail is 1.5 m wide by default (50% wider). Width grows with vehicle radius and rail width; `launchSledHeight` controls capture-arm and lip thickness. The sled begins 25 cm ahead of the adaptive nut body. The adaptive nut also has a procedural body, sharing the same rail pocket and capture lips, with a 25 cm overhang beyond each end of the grappler span. Sled bodies are muted green and adaptive-nut bodies are purple. The vehicle tail follows the sled rear. With `adaptiveNutAutoSize` enabled, nut length and grappler span follow `grapplerPadContactLength`, calculated from magnetic contact area, pad width and contacted flight count; body overhangs are added afterwards. Neither body loads an OBJ model. Crew scale figures still load their mannequin assets and remain at native size independently of spacecraft and launch-system display scaling.
+Vehicle hulls, noses, fins and engine nozzles are generated from the configured dimensions in metres. The nose has its own configured length; nozzle and fin radii follow vehicle radius. Sleds use a single procedural body with the original model�s proportions and rounded end relief. The upper recess follows the launch vehicle hull radius with running clearance. The underside embraces the rail with side arms and inward capture lips; a central opening clears its support pedestal. The rail is 1.5 m wide by default (50% wider). Width grows with vehicle radius and rail width; `launchSledHeight` controls capture-arm and lip thickness. The sled begins 25 cm ahead of the adaptive nut body. The adaptive nut also has a procedural body, sharing the same rail pocket and capture lips, with a 25 cm overhang beyond each end of the grappler span. Sled bodies are muted green and adaptive-nut bodies are purple. The vehicle tail follows the sled rear. With `adaptiveNutAutoSize` enabled, nut length and grappler span follow `grapplerPadContactLength`, calculated from magnetic contact area, pad width and contacted flight count; body overhangs are added afterwards. Neither body loads an OBJ model. Crew scale figures still load their mannequin assets and remain at native size independently of spacecraft and launch-system display scaling.
 
 The default vehicle scale and the actual-size preset use 1:1 geometry. Explicit display scale controls remain available. Sled placement, tracking and stopping clearance use its configured length without the former 1.75× stretch.
 
