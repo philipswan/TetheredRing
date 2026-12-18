@@ -1,3 +1,4 @@
+import {installLandmarkNavigation} from '../ui/LandmarkNavigation.js'
 import { EvidenceLedgerCallouts } from '../scene/EvidenceLedgerCallouts.js'
 import { spaceportOverview } from '../launcher/SpaceportRendezvous.js'
 import * as THREE from 'three'
@@ -524,6 +525,7 @@ export class App {
 
   buildGui() {
     this.gui = new ParameterGui(this.store, this.parameterHandlers())
+    this.landmarkNavigation = installLandmarkNavigation(this, this.gui.folder('Geography'))
     this.chartControls = new ChartControls(this)
     const gui = this.gui.gui
 
