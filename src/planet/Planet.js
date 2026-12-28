@@ -254,6 +254,7 @@ export class Planet {
     const b = a * (1 - (planetSpec.ellipsoid.f || 0));
     this.ellipsoid = { a, b };
     this.atmosphereUniforms = {
+      atmoVisibility: { value: 1 },
       atmoCamera: { value: new THREE.Vector4() },
       atmoPole: { value: new THREE.Vector4() },
       atmoParams: { value: new THREE.Vector4(0, 1, a, a + ATMOSPHERE_HEIGHT) },
@@ -463,6 +464,10 @@ export class Planet {
   // The sea's lighter shader, for the lighter graphics qualities (see CubedSpherePlanetRenderer.setSeaLite).
   setSeaLite(on) {
     this._setOnRenderers('setSeaLite', on)
+  }
+
+  setWaterOpacity(opacity) {
+    this._setOnRenderers('setWaterOpacity', opacity)
   }
 
   setWaterVisible(visible) {

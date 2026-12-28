@@ -526,6 +526,7 @@ export class CubedSpherePlanetRenderer {
     // A sea surface at sea level over terrain below it (planets with oceans; see _buildWaterGeometry).
     this.hasWater = options.water === true;
     this.waterVisible = true;
+    this.waterOpacity = {value:1};
     this.seaLite = false; // the sea's lighter shader (SEA_LITE, seaWaves.js), for the lighter graphics qualities
     // 0..1: how strongly ground below sea level is drawn as sea floor (see _configureSeafloor). Set
     // while the camera is under the sea surface; shared by every tile material.
@@ -2385,7 +2386,7 @@ roughnessFactor = clamp(roughnessFactor + lunarFade * lunarRoughnessStrength *
       tile.waterUnderside = new THREE.Mesh(waterGeometry, this._waterUndersideMaterial());
       tile.waterUnderside.name = 'seaUnderside';
       tile.waterUnderside.frustumCulled = false;
-      tile.waterUnderside.visible = this.waterVisible;
+      tile.waterUnderside.visible = this.waterVisible && this.waterOpacity.value >= 1;
       tile.mesh.add(tile.waterMesh, tile.waterUnderside);
     }
     else {
@@ -2461,8 +2462,9 @@ ${seaSkyReflectionGlsl}`)
     const invA2 = (1 / (this.a * this.a)).toExponential(10);
     const invB2 = (1 / (this.b * this.b)).toExponential(10);
     material.onBeforeCompile = (shader) => {
+      shader.uniforms.seaSurfaceOpacity = this.waterOpacity;
       Object.assign(shader.uniforms, seaWaveUniforms, seaIceUniforms, apHazeUniforms);
-      shader.fragmentShader = '#define AP_HAZE_LUT\n#define AP_HAZE_LUT_SEA\n' + shader.fragmentShader;  // (aerialPerspective.js)
+      shader.fragmentShader = 'uniform float seaSurfaceOpacity;\n#define AP_HAZE_LUT\n#define AP_HAZE_LUT_SEA\n' + shader.fragmentShader;  // (aerialPerspective.js)
       shader.uniforms.seaWaveOffset = { value: waveOffsets };
       shader.uniforms.seaGustOffset = { value: gustOffsets };
       shader.uniforms.seaFoamOffset = { value: foamOffsets };
@@ -2617,6 +2619,7 @@ material.specularShininess = clamp(2.0 / (seaUnresolved + 2e-4) - 2.0, 4.0, 8000
   alpha *= 1.0 - seaImageryLand;
   diffuseColor.a = clamp(max(alpha, max(light.r, max(light.g, light.b))), 1e-4, 1.0);
   outgoingLight = light / diffuseColor.a;
+  diffuseColor.a *= seaSurfaceOpacity;
 }
 #include <opaque_fragment>`);
     };
@@ -2743,11 +2746,20 @@ if (seafloorView < 1.0 && vSeafloorAltitude < ${SEA_ICE_SHORE_HEIGHT.toFixed(1)}
     }
   }
 
+  setWaterOpacity(opacity) {
+    this.waterOpacity.value = THREE.MathUtils.clamp(opacity, 0, 1);
+    // Opaque horizon backstops must not obscure a deliberately transparent sea.
+    this.setWaterVisible(this.waterVisible);
+  }
+
   // Shows or hides the sea surface on every tile.
   setWaterVisible(visible) {
     this.waterVisible = visible;
     for (const tile of this.tiles.values()) {
-      if (tile.waterMesh) tile.waterMesh.visible = tile.waterUnderside.visible = visible;
+      if (tile.waterMesh) {
+        tile.waterMesh.visible = visible;
+        tile.waterUnderside.visible = visible && this.waterOpacity.value >= 1;
+      }
     }
   }
 

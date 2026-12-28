@@ -307,7 +307,9 @@ export class App {
   // image hide the sea too).
   applyOceanSettings(d) {
     if (!this.ocean) return
-    const enabled = d.showOcean.value && d.showEarthsSurface.value
+    const enabled = d.showOcean.value && d.showEarthsSurface.value && d.oceanSurfaceOpacity.value > 0
+    this.ocean.setSurfaceOpacity(d.oceanSurfaceOpacity.value)
+    this.planet.setWaterOpacity(d.oceanSurfaceOpacity.value)
     this.ocean.visibility = d.underwaterVisibility.value
     this.ocean.setEnabled(enabled)
     this.updateSeaSurfaceVisibility()
@@ -855,7 +857,7 @@ export class App {
     // render()), with the evacuated tube kept dry.
     this.ocean?.update(this.camera3d, (point, maxDistance) => this.launchSystem?.tubeNear(point, maxDistance) ?? null)
     if (this.ocean) {
-      this.planet.setSeafloorView(this.ocean.enabled && this.ocean.cameraUnderSurface ? 1 : 0)
+      this.planet.setSeafloorView(this.ocean.enabled && this.ocean.cameraUnderSurface ? this.ocean.surfaceOpacity.value : 0)
       this.updateSeaSurfaceVisibility()
     }
     MooringCables.refreshSome()
@@ -1027,7 +1029,8 @@ export class App {
     InstancedProxyPool.syncAll(this.camera3d, PixelLOD.viewportHeight)
     // Tethers and cables: pixel coverage, and haze from the air (not from under the sea).
     StructureLines.update(
-      this.planetSpec.hasOcean === true && this.planet.atmosphere.visible && !this.ocean?.cameraUnderSurface)
+      this.planetSpec.hasOcean === true && this.planet.atmosphere.visible ?
+        1-(this.ocean?.enabled&&this.ocean.cameraUnderSurface?this.ocean.surfaceOpacity.value:0) : 0)
     SubPixelFade.update(this.camera3d, PixelLOD.viewportHeight)
     // Lets the transit system keep objects until they are sub-pixel instead of using fixed ranges.
     this.transitSystem.pixelsPerRadian = this.camera3d.projectionMatrix.elements[5] * PixelLOD.viewportHeight / 2
@@ -1038,28 +1041,25 @@ export class App {
     // Under the sea surface (in the water, or dry inside the tube): no sky (or atmosphere); the
     // background is the water colour.
     const underwater = this.ocean?.enabled && this.ocean.cameraUnderSurface
+    const oceanStrength = underwater ? this.ocean.surfaceOpacity.value : 0
     const atmosphereVisible = this.planet.atmosphere.visible
+    this.planet.atmosphereUniforms.atmoVisibility.value = 1-oceanStrength
     // Haze over everything seen through the air. It lives in the fog code, so the scene needs a fog
     // (the sea's, or else one of zero density).
-    const haze = this.planetSpec.hasOcean === true && atmosphereVisible && !underwater
+    const haze = this.planetSpec.hasOcean === true && atmosphereVisible ? 1-oceanStrength : 0
     AerialPerspective.update(haze, this.planet.atmosphereUniforms)
     if (haze && !this.scene.fog) this.scene.fog = this._hazeFog ??= new THREE.FogExp2(0x000000, 0)
-    if (underwater) {
-      renderer.getClearColor(this._clearColor ??= new THREE.Color())
-      this._clearAlpha = renderer.getClearAlpha()
-      renderer.setClearColor(this.ocean.fog.color, 1)
-      this.planet.atmosphere.visible = false
-    }
     renderer.clear()
     // (The Moon is drawn behind the planet, unless it is nearer than all of it.)
-    const moonInFront = !underwater && this.sky.companionInFront(this.planetCoordSys, this.planetRadius)
-    if (!underwater) this.sky.render(renderer, { companion: !moonInFront })
+    const moonInFront = oceanStrength<1 && this.sky.companionInFront(this.planetCoordSys, this.planetRadius)
+    if (oceanStrength<1) this.sky.render(renderer, { companion: !moonInFront })
     renderer.clearDepth()
     this.googleEarth.render(renderer)
     if (this.background?.scene) {
       renderer.render(this.background.scene, this.background.camera)
       renderer.clearDepth()
     }
+    if(underwater)this.ocean.renderBackground(renderer)
     this.lighting.updateSkyLight(true, this.planet, this.planetSpec.hasOcean === true)
     renderer.render(this.scene, this.camera3d)
     // The launch vehicles' plasma and exhaust (LaunchVehicleGlow.js) are light without a surface, kept out
@@ -1069,8 +1069,8 @@ export class App {
     const glowOverClouds = glow?.anyVisible && this.cameraAltitude() > SHELL_TOP
     if (glow && !glowOverClouds) glow.render(renderer, this.camera3d, this.planetCoordSys)
     // (While the sun and sky light is still set up for this camera: the clouds use it.)
-    if (!underwater && atmosphereVisible) {
-      this.clouds?.render(renderer, this.scene, this.camera3d, this.lighting.sunLight.intensity, this.planet.atmosphereUniforms.atmoParams.value.y)
+    if (oceanStrength<1 && atmosphereVisible) {
+      this.clouds?.render(renderer, this.scene, this.camera3d, this.lighting.sunLight.intensity, this.planet.atmosphereUniforms.atmoParams.value.y, 1-oceanStrength)
     }
     if (glow && glowOverClouds) glow.render(renderer, this.camera3d, this.planetCoordSys)
     this.lighting.updateSkyLight(false)
@@ -1078,10 +1078,7 @@ export class App {
       renderer.clearDepth()
       this.sky.renderCompanion(renderer)
     }
-    if (underwater) {
-      renderer.setClearColor(this._clearColor, this._clearAlpha)
-      this.planet.atmosphere.visible = atmosphereVisible
-    }
+    this.planet.atmosphereUniforms.atmoVisibility.value = 1
     // The highlighted classes, over everything (nothing to do while all are off).
     this.highlights.render(renderer, this.scene, this.camera3d)
     renderer.clearDepth()

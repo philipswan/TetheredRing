@@ -608,8 +608,8 @@ export class ContainerShips {
 if (vShipModelY < -0.02) diffuseColor.rgb = vec3(${red.r.toFixed(4)}, ${red.g.toFixed(4)}, ${red.b.toFixed(4)});
 if (!gl_FrontFacing) diffuseColor.rgb = vec3(${hold.r.toFixed(4)}, ${hold.g.toFixed(4)}, ${hold.b.toFixed(4)});`)
           // From above the sea (shipSeaParams.y), the hull below the waterline fades into the water.
-          .replace('#include <opaque_fragment>', `if (shipSeaParams.y > 0.5 && vShipModelY < 0.0)
-  outgoingLight = mix(outgoingLight, shipSeaTint, 1.0 - exp(vShipModelY * ${(scale / UNDERWATER_FADE).toFixed(3)}));
+          .replace('#include <opaque_fragment>', `if (shipSeaParams.y > 0.0 && vShipModelY < 0.0)
+  outgoingLight = mix(outgoingLight, shipSeaTint, shipSeaParams.y * (1.0 - exp(vShipModelY * ${(scale / UNDERWATER_FADE).toFixed(3)})));
 #include <opaque_fragment>`)
       }
       material.customProgramCacheKey = () => `shipHull:${scale}`

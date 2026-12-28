@@ -630,6 +630,7 @@ export function createParameterDefinitions() {
   dateYear: {value: 2026, units: '', autoMap: true, min: 1900, max: 2100, step: 1, onChange: 'updatedParam', folder: 'Rendering'},
   // The Moon at its real place for the date (src/physics/moon.js); off, it stays where it was put (8 key).
   moonFollowsDate: {value: true, units: '', autoMap: true, onChange: 'updatedParam', folder: 'Rendering'},
+  oceanSurfaceOpacity: {value: 1, units: '', label: 'Ocean surface opacity', autoMap: true, min: 0, max: 1, step: 0.01, onChange: 'adjustOcean', folder: 'Rendering'},
   showOcean: {value: true, units: '', autoMap: true, onChange: 'adjustOcean', folder: 'Rendering'},
   // Clouds and rain from the weather at the simulated date (see src/planet/clouds/Clouds.js).
   visualExaggerationX: {value: 1, units: 'X', autoMap: true, min: 1, max: 1000, step: 1, onChange: 'updateLauncher', folder: 'Rendering'},   // master visual exaggeration: scales the launch system's rendered radius and length through the calibrated "at 80X" references

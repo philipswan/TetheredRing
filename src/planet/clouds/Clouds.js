@@ -1859,6 +1859,7 @@ const HIGHLIGHT_KNEE = 0.5
 const HIGHLIGHT_PEAK = 0.85
 
 const compositeFragment = `
+uniform float cloudVisibility;
 uniform sampler2D clouds;
 uniform sampler2D shade;
 uniform vec2 texel;
@@ -1913,7 +1914,7 @@ void main() {
   float dim = pow(clamp(texture2D(shade, vUv).r, 0.0, 1.0), 1.0 / 2.2);
   float rain = texture2D(shade, vec2(0.5)).g;
   if (rain > 0.05) encoded += vec3(0.3) * streaks(vUv, rain);
-  gl_FragColor = vec4(encoded, c.a * dim);
+  gl_FragColor = vec4(encoded * cloudVisibility, mix(1.0, c.a * dim, cloudVisibility));
 }
 `
 
@@ -1987,7 +1988,7 @@ export class Clouds {
     }
     this.marchScene = quad(new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: fullscreenVertex, fragmentShader: marchFragment(noise.shapeStats, noise.detailMean, midMaskMean(noise.shape)), glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false }))
     this.compositeScene = quad(new THREE.ShaderMaterial({
-      uniforms: { clouds: { value: this.cloudTarget.textures[0] }, shade: { value: this.cloudTarget.textures[1] }, texel: { value: new THREE.Vector2() }, rainTime: { value: 0 }, aspect: { value: 1 } },
+      uniforms: { cloudVisibility: { value: 1 }, clouds: { value: this.cloudTarget.textures[0] }, shade: { value: this.cloudTarget.textures[1] }, texel: { value: new THREE.Vector2() }, rainTime: { value: 0 }, aspect: { value: 1 } },
       vertexShader: fullscreenVertex,
       fragmentShader: compositeFragment,
       depthTest: false,
@@ -2061,7 +2062,8 @@ export class Clouds {
   }
 
   // Draws the clouds over what `renderer` has drawn of `scene` from `camera`.
-  render(renderer, scene, camera, sunIntensity, skyExposure) {
+  render(renderer, scene, camera, sunIntensity, skyExposure, visibility = 1) {
+    this.compositeScene.children[0].material.uniforms.cloudVisibility.value = visibility
     if (!this.enabled) return
     const size = renderer.getDrawingBufferSize(new THREE.Vector2())
     this.planetCoordSys.updateWorldMatrix(true, false)

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import vertexShader from '../shaders/structureLine.vert.glsl?raw'
 import fragmentShader from '../shaders/structureLine.frag.glsl?raw'
+import { WaterFog } from '../planet/waterFog.js'
 import { SeaDarkening } from '../planet/seaDarkening.js'
 import { SunAndSkyLight } from './sunAndSkyLight.js' // registers <sun_and_sky_light>
 
@@ -61,9 +62,9 @@ export const StructureLines = {
     uniforms.atmoParams = atmosphereUniforms.atmoParams
   },
 
-  // Once per frame: whether the air hazes the lines.
+  // Once per frame: 0..1 strength of the air haze on the lines.
   update(hazeActive) {
-    uniforms.hazeActive.value = hazeActive ? 1 : 0
+    uniforms.hazeActive.value = Number(hazeActive)
   },
 
   // A material for lines whose geometry has `diameter` (m) and `strands` attributes.
@@ -76,7 +77,7 @@ export const StructureLines = {
         ...SunAndSkyLight.uniforms,
         color: { value: new THREE.Color(color) },
         referenceDiameter: { value: referenceDiameter },
-        ...(fog ? { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SeaDarkening.uniforms() } : {}),
+        ...(fog ? { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...SeaDarkening.uniforms(), ...WaterFog.uniforms() } : {}),
       },
       vertexShader,
       fragmentShader,

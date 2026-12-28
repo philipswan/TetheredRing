@@ -16,11 +16,13 @@ import * as THREE from 'three'
 // while the scene has fog: Ocean keeps scene.fog set while the sea is shown), with the uniforms added to the
 // built-in shader libraries as shared plain-object values.
 const tube = { x: 0, y: 0, z: 0, w: 0 }   // xyz: a point on the tube's axis relative to the camera (world axes); w: inside radius (0: no tube)
+const appearance = { x: 1, y: 0 } // x: ocean opacity
 const axis = { x: 0, y: 0, z: 1 }         // the axis's direction (world axes)
 
 const LIBRARIES = ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite']
 for (const name of LIBRARIES) {
   Object.assign(THREE.ShaderLib[name].uniforms, {
+    waterAppearance: { value: appearance },
     waterTube: { value: tube },
     waterTubeAxis: { value: axis },
   })
@@ -38,6 +40,7 @@ THREE.ShaderChunk.fog_vertex += `
 `
 THREE.ShaderChunk.fog_pars_fragment += `
 #ifdef USE_FOG
+  uniform vec2 waterAppearance;
   uniform vec4 waterTube;
   uniform vec3 waterTubeAxis;
   varying vec3 vWaterOffset;
@@ -67,9 +70,11 @@ THREE.ShaderChunk.fog_pars_fragment += `
 `
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
   'float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
-  'float fogPath = waterPath(vWaterOffset);\n\t\tfloat fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogPath * fogPath );')
+  'float fogPath = waterPath(vWaterOffset);\n\t\tfloat fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogPath * fogPath );\n\t\tfogFactor *= waterAppearance.x;')
 
 export const WaterFog = {
+  uniforms() { return {waterAppearance:{value:appearance},waterTube:{value:tube},waterTubeAxis:{value:axis}} },
+  setOpacity(opacity) { appearance.x = opacity },
   // tubeNear: { point, tangent, radius } (planet coordinates) or null; cameraLocal: the camera in planet
   // coordinates; planetQuaternion: the planet frame's orientation in the world.
   update(tubeNear, cameraLocal, planetQuaternion) {

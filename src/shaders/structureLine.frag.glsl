@@ -23,7 +23,7 @@ void main() {
   #else
     float structureFog = smoothstep(fogNear, fogFar, vFogDepth);
   #endif
-  coverage *= (1.0 - structureFog) * (1.0 - vSeaFog);
+  coverage *= (1.0 - structureFog * waterAppearance.x) * (1.0 - vSeaFog);
 #endif
   // Stochastic rounding keeps sub-pixel strands visible on an 8-bit target. Bound the
   // step by contrast against both black and white: using only the cable's brightness

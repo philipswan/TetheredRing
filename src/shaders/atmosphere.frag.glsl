@@ -13,6 +13,7 @@
 #include <logdepthbuf_pars_fragment>
 #include <atmosphere_common>
 
+uniform float atmoVisibility;
 uniform vec4 atmoCamera;   // xyz: stretched camera position relative to the planet centre (world axes); w: |C'|^2 - top^2
 uniform vec4 atmoPole;     // xyz: polar axis (world); w: a/b - 1
 uniform vec4 atmoParams;   // x: |C'|^2 - a^2 (ground); y: exposure; z: a (m); w: top radius (m)
@@ -84,6 +85,7 @@ void main() {
   #endif
     gl_FragColor = vec4((1.0 - exp(-groundLight)) + groundTransmittance * sea, 1.0);
     #include <colorspace_fragment>
+    gl_FragColor *= atmoVisibility;
     return;
   }
   if (t1 <= t0) discard;
@@ -107,4 +109,5 @@ void main() {
   float opacity = 1.0 - dot(transmittance, vec3(0.2126, 0.7152, 0.0722));
   gl_FragColor = vec4(color, opacity);
   #include <colorspace_fragment>
+  gl_FragColor *= atmoVisibility;
 }

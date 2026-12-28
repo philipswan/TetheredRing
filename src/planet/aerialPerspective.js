@@ -91,7 +91,7 @@ THREE.ShaderChunk.fog_pars_fragment += `
 `
 THREE.ShaderChunk.fog_fragment += `
 #ifdef USE_FOG
-  if (apParams.y > 0.5) {
+  if (apParams.y > 0.0) {
     float apDistance = length(vApOffset);
     vec3 apDir = vApOffset / max(apDistance, 1e-6);
     vec3 apDirStretched = apDir + apPole.w * dot(apDir, apPole.xyz) * apPole.xyz;
@@ -124,7 +124,7 @@ THREE.ShaderChunk.fog_fragment += `
         if (!apDone) atmoScatter(apCamera.xyz, apDirStretched, apDir, apT0, apT1, apSun, apParams.z, int(abs(apParams.w)), apLight, apTransmittance);
         apLight *= atmoHazeScale(apTransmittance, apParams.x);
         vec3 apColor = sRGBTransferEOTF(vec4(gl_FragColor.rgb, 1.0)).rgb * apTransmittance + (1.0 - exp(-apLight));
-        gl_FragColor.rgb = sRGBTransferOETF(vec4(apColor, 1.0)).rgb;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, sRGBTransferOETF(vec4(apColor, 1.0)).rgb, apParams.y);
       }
     }
   }
@@ -168,10 +168,10 @@ export const AerialPerspective = {
     highSamples = n
   },
 
-  // active: the air hazes what is seen through it. atmosphereUniforms: the planet's (Planet.atmosphereUniforms,
+  // active: 0..1 strength of the air haze. atmosphereUniforms: the planet's (Planet.atmosphereUniforms,
   // already updated for this frame).
   update(active, atmosphereUniforms) {
-    params.y = active ? 1 : 0
+    params.y = Number(active)
     if (!active) return
     const u = atmosphereUniforms
     Object.assign(camera, { x: u.atmoCamera.value.x, y: u.atmoCamera.value.y, z: u.atmoCamera.value.z, w: u.atmoCamera.value.w })

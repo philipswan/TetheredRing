@@ -26,7 +26,7 @@ const DARK_WATER = [0.012, 0.03, 0.05]
 
 const camera = { x: 0, y: 0, z: 0, w: 0 }   // xyz: stretched camera position C' (world axes); w: |C'|^2 - a^2
 const pole = { x: 0, y: 1, z: 0, w: 0 }     // xyz: polar axis (world); w: a/b - 1
-const params = { x: ATTENUATION_LENGTH, y: 0 } // x: attenuation, y: active
+const params = { x: ATTENUATION_LENGTH, y: 0 } // x: attenuation, y: ocean effect strength
 const tint = { x: DARK_WATER[0], y: DARK_WATER[1], z: DARK_WATER[2] }
 
 const LIBRARIES = ['basic', 'lambert', 'phong', 'standard', 'physical', 'toon', 'matcap', 'points', 'sprite']
@@ -55,7 +55,7 @@ THREE.ShaderChunk.fog_vertex += `
 #ifdef USE_FOG
   vSeaFog = 0.0;
   vSeaPath = 0.0;
-  if (seaParams.y > 0.5) {
+  if (seaParams.y > 0.0) {
     // Camera-to-vertex offset in world axes, from the view-space position (works for every material,
     // including instanced, batched and sprite geometry).
     vec3 seaOffset = transpose(mat3(viewMatrix)) * mvPosition.xyz;
@@ -71,8 +71,8 @@ THREE.ShaderChunk.fog_vertex += `
       float seaQ = -seaB + sqrt(seaDisc);
       float seaPath = min(seaDistance, seaQ / seaA) - max(0.0, seaCamera.w / seaQ);
       if (seaPath > 0.0) {
-        vSeaFog = 1.0 - exp(-seaPath / seaParams.x);
-        vSeaPath = seaPath;
+        vSeaFog = seaParams.y * (1.0 - exp(-seaPath / seaParams.x));
+        vSeaPath = seaPath * seaParams.y;
       }
     }
   }
@@ -100,8 +100,8 @@ export const SeaDarkening = {
   // active: the camera is above the sea. cameraLocal: camera position in the planet's frame (planet
   // centre at the origin, y = polar axis); ellipsoid: { a, b | f }; planetQuaternion: the planet
   // frame's orientation in the world.
-  update(active, cameraLocal, ellipsoid, planetQuaternion) {
-    params.y = active ? 1 : 0
+  update(active, cameraLocal, ellipsoid, planetQuaternion, opacity = 1) {
+    params.y = active ? opacity : 0
     if (!active) return
     const a = ellipsoid.a
     const b = ellipsoid.b ?? a * (1 - (ellipsoid.f || 0))

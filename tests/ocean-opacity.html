@@ -1,0 +1,47 @@
+<!doctype html><link rel="icon" href="data:,"><script type="module">
+import * as THREE from 'three';
+import {SeaDarkening} from '/src/planet/seaDarkening.js';
+import {App} from '/src/app/App.js';
+import {Ocean} from '/src/planet/Ocean.js';
+import {CubedSpherePlanetRenderer} from '/src/planet/CubedSpherePlanetRenderer.js';
+const assert=(v,msg)=>{if(!v)throw Error(msg)};
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xff0000);
+const ocean=new Ocean({planetSpec:{ellipsoid:{a:6371000,b:6371000}},parent:scene,scene,sampleTerrainHeight:()=>null});
+ocean.mesh.visible=ocean.mirror.visible=false;ocean.opaque.value=1;
+const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true});renderer.setSize(64,64);document.body.append(renderer.domElement);
+const camera=new THREE.PerspectiveCamera(45,1,.1,100);camera.position.z=5;
+const plane=new THREE.Mesh(new THREE.PlaneGeometry(10,10),ocean.material);plane.rotation.y=Math.PI;scene.add(plane);
+const pixel=()=>{renderer.render(scene,camera);const p=new Uint8Array(4),gl=renderer.getContext();gl.readPixels(32,32,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return [...p]};
+const pixels=[];for(const value of [1,.5,0]){ocean.setSurfaceOpacity(value);pixels.push(pixel())}
+assert(pixels[2][0]===255&&pixels[2][1]===0&&pixels[2][2]===0,'zero opacity shows background');
+assert(pixels[1][0]>pixels[0][0]&&pixels[1][0]<255,'half opacity blends');
+const planet=Object.assign(Object.create(CubedSpherePlanetRenderer.prototype),{waterOpacity:{value:1},waterVisible:true,tiles:new Map(),a:6371000,b:6371000});
+const tile={center:new THREE.Vector3(6371000,0,0),waterMesh:{visible:true},waterUnderside:{visible:true}};planet.tiles.set('tile',tile);
+planet.setWaterOpacity(.35);assert(!tile.waterUnderside.visible,'opaque backstop disabled');
+const material=planet._createWaterMaterial(tile),shader={uniforms:{},vertexShader:THREE.ShaderLib.phong.vertexShader,fragmentShader:THREE.ShaderLib.phong.fragmentShader};material.onBeforeCompile(shader);
+assert(shader.uniforms.seaSurfaceOpacity.value===.35,'new tiles retain setting');
+planet.setWaterOpacity(1);assert(tile.waterUnderside.visible,'full opacity restores backstop');
+const app={ocean,planet:{setWaterOpacity(){},setWaterVisible(value){this.waterVisible=value}},updateSeaSurfaceVisibility:App.prototype.updateSeaSurfaceVisibility};
+const run=(show,opacity)=>{
+ ocean.setEnabled(true);ocean.mesh.visible=ocean.mirror.visible=true;ocean.cameraUnderSurface=true;ocean.setCameraInWater(true,20);app._seaSurfaceVisible=true;
+ App.prototype.applyOceanSettings.call(app,{showOcean:{value:show},showEarthsSurface:{value:true},oceanSurfaceOpacity:{value:opacity},underwaterVisibility:{value:20000}});
+ return {enabled:ocean.enabled,underwater:ocean.cameraUnderSurface,fog:scene.fog!==null,surface:ocean.mesh.visible,mirror:ocean.mirror.visible,tiles:app.planet.waterVisible};
+};
+const hidden=run(false,1),zero=run(true,0);assert(JSON.stringify(hidden)===JSON.stringify(zero),'zero opacity must match showOcean=false');
+// Exercise the actual shared water-fog shader at intermediate opacity values.
+plane.material=new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide});
+scene.fog=new THREE.FogExp2(0x0000ff,.4);
+const fogPixels=[];
+for(const opacity of [1,.5,.1,.01,0]){ocean.setSurfaceOpacity(opacity);fogPixels.push(pixel());}
+for(let i=1;i<fogPixels.length;i++)assert(fogPixels[i][0]>fogPixels[i-1][0],'fog must fade continuously');
+assert(fogPixels.at(-1)[0]===255,'zero opacity removes water fog');
+SeaDarkening.update(true,new THREE.Vector3(20,0,0),{a:10,b:10},new THREE.Quaternion(),.25);
+assert(SeaDarkening.uniforms().seaParams.value.y===.25,'above-water tint must use partial strength');
+SeaDarkening.update(false);
+// Test the underwater background blend over the normal background.
+plane.visible=false;scene.fog=null;scene.background=null;renderer.autoClear=false;renderer.setClearColor(0xff0000);ocean.fog.color.set(0x0000ff);
+const backgroundPixels=[];
+for(const opacity of [1,.5,.1,.01,0]){ocean.setSurfaceOpacity(opacity);renderer.clear();ocean.renderBackground(renderer);const gl=renderer.getContext(),p=new Uint8Array(4);gl.readPixels(32,32,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);backgroundPixels.push([...p]);}
+for(let i=1;i<backgroundPixels.length;i++)assert(backgroundPixels[i][0]>backgroundPixels[i-1][0],'background must fade continuously');
+window.result={pixels,hidden,zero,fogPixels,backgroundPixels};window.done=true;
+</script>

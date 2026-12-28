@@ -86,6 +86,7 @@ export class Ocean {
     this.scene = scene
     this.sampleTerrainHeight = sampleTerrainHeight
     this.visibility = 20000 // m: where things underwater have almost faded out (a cue, not realism)
+    this.surfaceOpacity = { value: 1 }
     this.enabled = true
     this.cameraInWater = false
     this.cameraUnderSurface = false
@@ -125,6 +126,11 @@ export class Ocean {
     this.mirror.visible = false
     parent.add(this.mirror)
 
+    this.backgroundScene = new THREE.Scene()
+    this.backgroundCamera = new THREE.OrthographicCamera(-1,1,1,-1,0,1)
+    this.backgroundMaterial = new THREE.MeshBasicMaterial({transparent:true,depthTest:false,depthWrite:false,toneMapped:false})
+    this.backgroundMesh = new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.backgroundMaterial)
+    this.backgroundScene.add(this.backgroundMesh)
     this.fog = new THREE.FogExp2(SHALLOW_WATER_COLOR.clone(), 0)
   }
 
@@ -132,6 +138,7 @@ export class Ocean {
   // Snell's window, for the mirror mesh.
   patchShader(shader, mirror) {
     shader.uniforms.seaRippleOffset = { value: this.rippleOffsets }
+    shader.uniforms.seaSurfaceOpacity = this.surfaceOpacity
     shader.uniforms.seaUndersideOpaque = this.opaque
     shader.uniforms.seaSlopeVariance = seaWaveUniforms.seaSlopeVariance
     shader.vertexShader = shader.vertexShader
@@ -145,6 +152,7 @@ vSeaView = -mvPosition.xyz;
 vSeaNormal = normalize(normalMatrix * normal);`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+uniform float seaSurfaceOpacity;
 uniform float seaUndersideOpaque;
 varying vec3 vSeaLocal;
 varying vec3 vSeaView;
@@ -171,6 +179,7 @@ else {
 ${mirror ? `  if (diffuseColor.a < ${MIRROR_OPACITY.toFixed(3)}) discard;
   diffuseColor.a = 1.0;` : ''}
 }
+diffuseColor.a *= seaSurfaceOpacity;
 #include <alphatest_fragment>`)
       .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>
 ${seaSkyReflectionGlsl}`)
@@ -183,6 +192,17 @@ if (seaUndersideOpaque > 0.5) {
   outgoingLight = mix(outgoingLight, seaSkyReflection(reflect(-view, up), sqrt(seaSlopeVariance)), seaReflectance(abs(dot(up, view))));
 }
 #include <opaque_fragment>`)
+  }
+
+  setSurfaceOpacity(opacity) {
+    this.surfaceOpacity.value = THREE.MathUtils.clamp(opacity, 0, 1)
+    WaterFog.setOpacity(this.surfaceOpacity.value)
+  }
+
+  renderBackground(renderer) {
+    this.backgroundMaterial.color.copy(this.fog.color)
+    this.backgroundMaterial.opacity = this.surfaceOpacity.value
+    renderer.render(this.backgroundScene,this.backgroundCamera)
   }
 
   setEnabled(enabled) {
@@ -214,7 +234,7 @@ if (seaUndersideOpaque > 0.5) {
     this.setCameraInWater(this.cameraUnderSurface && !dry, -geo.alt)
     // From above the sea, things under it fade into the water by their optical path through it.
     const above = !this.cameraUnderSurface
-    SeaDarkening.update(above, _camera, this.ellipsoid, this.parent.getWorldQuaternion(_quaternion))
+    SeaDarkening.update(above, _camera, this.ellipsoid, this.parent.getWorldQuaternion(_quaternion), this.surfaceOpacity.value)
 
     // The disc is the sea's underside: seen from under the surface, rippled and translucent within
     // Snell's window (the translucent mesh, drawn after the translucent things it covers) and a mirror of
@@ -223,8 +243,8 @@ if (seaUndersideOpaque > 0.5) {
     // Earth curves away), so the sky never shows through the sea. Being opaque and drawn in the opaque
     // pass, it is in place before anything translucent in front of it (e.g. the cable lines) is blended
     // over it; otherwise they would blend with the sky behind it and glow against the dark water.
-    this.mesh.visible = !above
-    this.mirror.visible = true
+    this.mesh.visible = !above || this.surfaceOpacity.value < 1
+    this.mirror.visible = this.surfaceOpacity.value >= 1
     this.opaque.value = above ? 1 : 0
     // The disc is built for the camera's height above the sea in steps of 1/16 octave, and for its position
     // on a grid with cells 1% of that (the innermost ring is 5% of it), so it is rebuilt only when the camera
@@ -336,6 +356,8 @@ if (seaUndersideOpaque > 0.5) {
     this.mesh.geometry.dispose()
     this.material.dispose()
     this.mirrorMaterial.dispose()
+    this.backgroundMesh.geometry.dispose()
+    this.backgroundMaterial.dispose()
   }
 }
 

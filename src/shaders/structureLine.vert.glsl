@@ -51,7 +51,7 @@ void main() {
   // stands for would (overlapping, they hide each other).
   float strand = structureMaxCoverage * sqrt(min(1.0, diameter / referenceDiameter)) * min(1.0, structureGlowDistance / eyeDistance);
   float coverage = 1.0 - pow(1.0 - strand, strands);
-  if (hazeActive > 0.5) {
+  if (hazeActive > 0.0) {
     vec3 offset = transpose(mat3(viewMatrix)) * mvPosition.xyz;            // camera -> vertex, world axes
     offset += atmoPole.w * dot(offset, atmoPole.xyz) * atmoPole.xyz;       // stretched (ellipsoid -> sphere)
     float len = length(offset);
@@ -60,7 +60,7 @@ void main() {
     float airR = max(hazeSegmentAir(atmoCamera.xyz, pv, d, len, 8000.0), 0.0);
     float airM = max(hazeSegmentAir(atmoCamera.xyz, pv, d, len, 1200.0), 0.0);
     // Extinction at sea level (1/m) for Rayleigh (green) and Mie, as in atmosphere.frag.glsl.
-    coverage *= exp(-(13.5e-6 * airR + 8.8e-6 * airM));
+    coverage *= mix(1.0, exp(-(13.5e-6 * airR + 8.8e-6 * airM)), hazeActive);
   }
   // A 1 px line on a supersampled canvas is a fraction of an output pixel wide: it covers that much
   // more of its own pixel, so the filtered result is the same.
