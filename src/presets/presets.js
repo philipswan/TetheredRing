@@ -1,3 +1,4 @@
+import {fixedDaylight} from '../physics/solar.js'
 import { EvidenceLedgerLinks } from './EvidenceLedgerLinks.js'
 import { SpaceportLauncher } from './SpaceportLauncher.js'
 import { ParameterStore } from '../params/ParameterStore.js'
@@ -92,14 +93,19 @@ export function applyPreset(id, guidParamWithUnits, nonGUIParams) {
   // Keep clouds off by default in every preset to reduce rendering cost.
   guidParamWithUnits.showClouds.value = false
   // Apply after inherited presets finish choosing their location (e.g. SpaceportLauncher
-  // inherits Hawaii settings but moves to Ecuador). 18:00 HST is 04:00 UTC.
+  // inherits Hawaii settings but moves to Ecuador).
   const inHawaii = (lat, lon) => lat >= 18 && lat <= 23 && lon >= -161 && lon <= -154
   const hawaiiLocation = inHawaii(guidParamWithUnits.launcherRampEndLatitude.value,
     guidParamWithUnits.launcherRampEndLongitude.value) ||
     nonGUIParams.locationInterests?.some(({ lat, lon }) => inHawaii(lat, lon))
   if (guidParamWithUnits.planetName.value === 'Earth' && hawaiiLocation) {
-    guidParamWithUnits.sunTimeOfDayUTC.value = 4
     guidParamWithUnits.showOcean.value = true
+  }
+  if(guidParamWithUnits.planetName.value==='Earth'&&!nonGUIParams.sunLightPosition) {
+    const site=nonGUIParams.enableLaunchSystem===false?nonGUIParams.locationInterests?.[0]:null
+    const chosen=fixedDaylight(site?.lat??guidParamWithUnits.launcherRampEndLatitude.value,site?.lon??guidParamWithUnits.launcherRampEndLongitude.value)
+    guidParamWithUnits.sunDayOfYear.value=chosen.dayOfYear
+    guidParamWithUnits.sunTimeOfDayUTC.value=chosen.utcHours
   }
   return preset
 }

@@ -4,7 +4,7 @@ import { spaceportOverview } from '../launcher/SpaceportRendezvous.js'
 import * as THREE from 'three'
 import { VRButton } from 'three/addons/webxr/VRButton.js'
 import * as tram from '../utils/tram.js'
-import { subsolarPoint, advanceDate, defaultDaytime } from '../physics/solar.js'
+import { subsolarPoint, advanceDate, fixedDaylight } from '../physics/solar.js'
 import { SimClock } from '../core/SimClock.js'
 import { ParameterStore } from '../params/ParameterStore.js'
 import { createParameterDefinitions } from '../params/parameterDefinitions.js'
@@ -885,7 +885,7 @@ export class App {
     let target = this.planetCoordSys.worldToLocal(this.camera.controls.target.clone())
     if (target.length() < this.planetRadius / 2) target = this.planetCoordSys.worldToLocal(this.camera3d.getWorldPosition(new THREE.Vector3()))
     const geo = tram.ecefToGeodetic(target.x, target.y, target.z, this.planetSpec.ellipsoid)
-    const chosen = defaultDaytime(this.presetId, geo.lat, geo.lon)
+    const chosen = fixedDaylight(geo.lat, geo.lon)
     if (autoDay) this.store.set('sunDayOfYear', chosen.dayOfYear)
     if (autoTime) this.store.set('sunTimeOfDayUTC', Math.round(chosen.utcHours * 100) / 100)
     this.store.derive()
@@ -954,7 +954,7 @@ export class App {
       this.containerShips?.resetWeather()
       this.launchSystem?.resetWeather()
     }
-    const date = advanceDate(Math.max(1, this.store.get('sunDayOfYear')), Math.max(0, this.store.get('sunTimeOfDayUTC')), this.clock.time)
+    const date = advanceDate(Math.max(1, this.store.get('sunDayOfYear')), Math.max(0, this.store.get('sunTimeOfDayUTC')), 0)
     this.sunDate = date
     this.updateSkyForDate(date)
     this.clouds?.update(this.renderer, date.dayOfYear, date.utcHours, this.clock.time)

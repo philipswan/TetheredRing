@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { subsolarPoint, sunElevation, advanceDate, defaultDaytime } from '../../src/physics/solar.js'
+import { subsolarPoint, sunElevation, advanceDate, defaultDaytime, fixedDaylight } from '../../src/physics/solar.js'
 
 const near = (a, b, tol) => Math.abs(a - b) <= tol
 
@@ -37,4 +37,14 @@ test('a scene default is repeatable, daytime, and well lit where that is possibl
   assert.ok(sunElevation(19.8, -155.5, a.dayOfYear, a.utcHours) >= 25)
   const b = defaultDaytime('somethingElse', 19.8, -155.5)
   assert.notDeepEqual(a, b)
+})
+
+
+test('fixed launcher daylight is solar noon in summer in both hemispheres',()=>{
+  for(const [lat,lon] of [[20,-156],[-39,175],[0,0],[60,10]]) {
+    const a=fixedDaylight(lat,lon)
+    assert.deepEqual(a,fixedDaylight(lat,lon))
+    assert.ok(a.utcHours>=0&&a.utcHours<24)
+    assert.ok(sunElevation(lat,lon,a.dayOfYear,a.utcHours)>50)
+  }
 })

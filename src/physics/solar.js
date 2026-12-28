@@ -66,3 +66,12 @@ export function defaultDaytime(seed, latDeg, lonDeg, minElevation = 25) {
   // Polar places in their dark season can never reach minElevation: take the brightest try.
   return { dayOfYear: fallback.dayOfYear, utcHours: fallback.utcHours }
 }
+
+
+// Stable, well-lit defaults: local solar noon in the site's summer. No browser
+// date, timezone or simulation clock is involved; manual sun controls still work.
+export function fixedDaylight(latDeg,lonDeg) {
+  const dayOfYear=latDeg<0?355:172
+  const utcHours=((12+(subsolarPoint(dayOfYear,12).lon-lonDeg)/15)%24+24)%24
+  return {dayOfYear,utcHours}
+}
