@@ -30,7 +30,7 @@ The bakes the presets list, with their approximate sizes (`--estimate`, below):
 |---|---|---|---|
 | `hawaii` | Big Island | bigIslandLauncher, toMarsHawaii, elevatedEvacuatedTubeDeployment, variableSpeedScrew, grapplerEngineering, launchLookingBackwards, toLowOrbitFromEarth | in LFS |
 | `chimborazo` | Chimborazo, Ecuador | (toMarsHawaii's alternative site) | in LFS |
-| `new_zealand` | North Island; central plateau sharpest | launchVehicleOrbit, launchVehicleDollyShot, launchVehiclePanShot, launchVehicleFountain, launchSystemOverview, twoStageMassDriver, flightPaths | proposed, ~440 MB |
+| `new_zealand` | North Island; central plateau sharpest | launchVehicleOrbit, launchVehicleDollyShot, launchVehiclePanShot, launchVehicleFountain, launchSystemOverview, twoStageMassDriver, flightPaths | in LFS; legacy-source bake via `tools.bake_new_zealand_assets` |
 | `washington` | Washington State; Cascades sharpest | transitVehicleDollyShotWashington, smallRing, movingRingsOrbit | proposed, ~250 MB |
 | `kilimanjaro` | Mount Kilimanjaro | demonstratorLauncher | proposed, ~100 MB |
 | `boca_chica` | Boca Chica, Texas | toLEOFromBocaChikaWithStarship | proposed, ~65 MB |
@@ -39,6 +39,15 @@ The bakes the presets list, with their approximate sizes (`--estimate`, below):
 
 The proposed areas come from the regions the old planet renderer loaded in high resolution for those
 scenes, and from where their cameras look. Check them (the cores especially) before baking.
+
+For the sources currently available in this checkout, `python -m tools.bake_new_zealand_assets --jobs 2`
+bakes `assets/new_zealand` using the existing Planet2 tile writer and regional tile plan. It produces
+KTX2 imagery and 16-bit cubed-sphere height tiles compatible with the renderer, using the local
+4096-square imagery and 8192-square elevation texture. Height tiles use 256-square u16
+grids; both engineering and rendering read this same dataset. The original elevation
+source has approximately 204 m spacing, not the unavailable 8 m LINZ DEM. Ocean-fill
+calibration anchors code 9310 to sea level, and the bake retains global bathymetry offshore.
+Refresh just the height grids with `python -m tools.bake_new_zealand_assets --height-only --height-size 256 --jobs 2`.
 
 ## Baking a regional Earth bake
 
