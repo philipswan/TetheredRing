@@ -27,6 +27,8 @@ export const HIGHLIGHT_CLASSES = [
   { key: 'massDriver', param: 'highlightMassDrivers' },
   { key: 'massDriverTethers', param: 'highlightMassDriverTethers' },
   { key: 'launchVehicle', param: 'highlightLaunchVehicles' },
+  { key: 'launchSled', param: 'highlightLaunchSleds' },
+  { key: 'adaptiveNut', param: 'highlightAdaptiveNuts' },
 ]
 
 const highlightMaterial = new THREE.ShaderMaterial({

@@ -660,6 +660,8 @@ export function createParameterDefinitions() {
   highlightMassDrivers: {value: false, units: '', autoMap: true, onChange: 'adjustHighlights', folder: 'Rendering'},
   highlightMassDriverTethers: {value: false, units: '', autoMap: true, onChange: 'adjustHighlights', folder: 'Rendering'},
   highlightLaunchVehicles: {value: false, units: '', autoMap: true, onChange: 'adjustHighlights', folder: 'Rendering'},
+  highlightLaunchSleds: {value: false, units: '', autoMap: true, onChange: 'adjustHighlights', folder: 'Rendering'},
+  highlightAdaptiveNuts: {value: false, units: '', autoMap: true, onChange: 'adjustHighlights', folder: 'Rendering'},
   showMoon: {value: defaultShows, units: '', autoMap: true, onChange: 'adjustMoonsVisibility', folder: 'Rendering'},
   showStars: {value: defaultShows, units: '', autoMap: true, onChange: 'adjustStarsVisibility', folder: 'Rendering'},
   showEarthAxis: {value: false, units: '', autoMap: true, onChange: 'earthAxisObjectUpdate', folder: 'Rendering'},
