@@ -101,6 +101,7 @@ export class Ocean {
       color: UNDERSIDE_COLOR, transparent: true, depthWrite: false, side: THREE.BackSide,
     })
     this.rippleOffsets = noiseOffsets(new THREE.Vector3(), SEA_SURFACE_FREQUENCIES)
+    this.surfaceReach = { value: 1 }
     this.opaque = { value: 0 } // 1 while the camera is above the sea (see update)
     this.material.onBeforeCompile = (shader) => this.patchShader(shader, false)
     this.material.customProgramCacheKey = () => 'seaUnderside'
@@ -138,6 +139,7 @@ export class Ocean {
   // Snell's window, for the mirror mesh.
   patchShader(shader, mirror) {
     shader.uniforms.seaRippleOffset = { value: this.rippleOffsets }
+    shader.uniforms.seaSurfaceReach = this.surfaceReach
     shader.uniforms.seaSurfaceOpacity = this.surfaceOpacity
     shader.uniforms.seaUndersideOpaque = this.opaque
     shader.uniforms.seaSlopeVariance = seaWaveUniforms.seaSlopeVariance
@@ -152,6 +154,7 @@ vSeaView = -mvPosition.xyz;
 vSeaNormal = normalize(normalMatrix * normal);`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+uniform float seaSurfaceReach;
 uniform float seaSurfaceOpacity;
 uniform float seaUndersideOpaque;
 varying vec3 vSeaLocal;
@@ -180,6 +183,10 @@ ${mirror ? `  if (diffuseColor.a < ${MIRROR_OPACITY.toFixed(3)}) discard;
   diffuseColor.a = 1.0;` : ''}
 }
 diffuseColor.a *= seaSurfaceOpacity;
+// The finite horizon backstop must not leave a hard ring through translucent
+// terrain. Only its above-water view needs this outer-edge blend.
+if (seaUndersideOpaque > 0.5)
+  diffuseColor.a *= 1.0 - smoothstep(0.65 * seaSurfaceReach, seaSurfaceReach, length(vSeaLocal));
 #include <alphatest_fragment>`)
       .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>
 ${seaSkyReflectionGlsl}`)
@@ -286,6 +293,7 @@ if (seaUndersideOpaque > 0.5) {
   buildSurface(heightAboveSea, above = false, centre = _camera) {
     const horizon = this.horizonDistance(heightAboveSea)
     const reach = above ? horizon * 2.2 + 1000 : Math.max(horizon * 1.05 + 1000, 2 * this.visibility)
+    this.surfaceReach.value = Math.min(this.meanRadius() * Math.PI / 2, Math.max(3000, reach))
     this.fillDisc(this.mesh, heightAboveSea, Math.max(3000, reach), 0, centre)
     this.mirror.position.copy(this.mesh.position)
     noiseOffsets(this.mesh.position, SEA_SURFACE_FREQUENCIES, this.rippleOffsets) // ripples stay put as the disc moves

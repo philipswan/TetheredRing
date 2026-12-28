@@ -58,7 +58,11 @@ void main() {
   // r^2 - a^2 = atmoParams.x - B^2 / A, so that is r - a ~ (r^2 - a^2) / 2a.
   if (hitsGround) {
     float a = atmoParams.z;
-    if ((atmoParams.x - B * B / A) / (2.0 * a) < -GRAZING_BAND) discard;
+    float groundDepth = -(atmoParams.x - B * B / A) / (2.0 * a);
+    if (groundDepth > GRAZING_BAND) discard;
+    // Translucent terrain exposes this fill region. Blend its inner boundary
+    // instead of drawing an opaque strip that stops at GRAZING_BAND.
+    float groundCoverage = 1.0 - smoothstep(0.0, GRAZING_BAND, groundDepth);
     float g0, g1;
     atmoRoots(A, B, atmoParams.x, g0, g1);
     vec3 groundLight, groundTransmittance;
@@ -85,7 +89,7 @@ void main() {
   #endif
     gl_FragColor = vec4((1.0 - exp(-groundLight)) + groundTransmittance * sea, 1.0);
     #include <colorspace_fragment>
-    gl_FragColor *= atmoVisibility;
+    gl_FragColor *= atmoVisibility * groundCoverage;
     return;
   }
   if (t1 <= t0) discard;
