@@ -34,3 +34,18 @@ test('a mooring leg never dips below its anchor, however slack the shape', () =>
     }
   }
 })
+
+test('buoyant DM20 uses the ring constant-stress catenary with negative effective density',()=>{
+  const tube=new Vector3(5000,5000,0),anchor=new Vector3(),up=new Vector3(0,1,0)
+  const options={allowableStress:650e6,effectiveDensity:970-1025,gravity:9.81}
+  const points=catenaryPoints(tube,anchor,up,2,64,options),{c,theta0}=points.constantStress
+  assert.ok(c<0)
+  for(const p of points){
+    const expectedY=c*(Math.log(Math.cos(theta0))-Math.log(Math.cos(theta0+p.x/c)))
+    assert.ok(Math.abs(p.y-expectedY)<1e-6)
+    assert.ok(p.y>=p.x-1e-6,'buoyant line bows above the chord')
+  }
+  assert.ok(points[0].distanceTo(anchor)<1e-6&&points.at(-1).distanceTo(tube)<1e-6)
+  const neutral=catenaryPoints(tube,anchor,up,2,64,{...options,effectiveDensity:0})
+  for(const p of neutral)assert.ok(Math.abs(p.x-p.y)<1e-6)
+})

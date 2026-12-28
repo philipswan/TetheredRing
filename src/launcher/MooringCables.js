@@ -1,10 +1,11 @@
+import {mooringAnchor,MOORING_ANCHOR_SIDES} from './mooringAnchor.js'
+import {mooringSpan} from './mooringLayout.js'
 import * as THREE from 'three'
 import { ecefToGeodetic, geodeticToECEF } from '../physics/geodesy.js'
 import { PixelLOD } from '../scene/PixelLOD.js'
 import { StructureLines } from '../scene/structureLines.js'
 import { Highlights } from '../scene/Highlights.js'
-import { catenaryPoints } from './catenary.js'
-import { curveForkTree, forkedTether } from '../tethers/forkedTether.js'
+import { mooringBranches } from './catenary.js'
 
 // Mooring cables for one tube segment. Where the mass-driver tube runs under the sea it is buoyant
 // and held down by cables to the sea floor, in inverted Vs so that they also resist sideways
@@ -26,7 +27,6 @@ import { curveForkTree, forkedTether } from '../tethers/forkedTether.js'
 // The legs are drawn like the ring's tethers, as glowing lines at their real diameter that fade with
 // their pixel coverage (src/scene/structureLines.js), so they can be followed all the way down to the
 // sea floor, where each ends at an anchor block. Close up they are also drawn as solid cable.
-const SEGMENTS_PER_FINEST = 4   // line segments along the last stretch (above the last fork) of a leg
 const LINES_MIN_PIXELS = 1 / 2000
 const cylinderGeometry = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0)
 cylinderGeometry.userData.shared = true
@@ -34,7 +34,7 @@ const cableMaterial = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughnes
 const ANCHOR_SIZE = 20 // m: anchor blocks on the sea floor (oversized, like the tethers, so they show from the tube)
 // Pale and slightly self-lit, and fading 8x more slowly in the from-above sea fog (seaDarkening.js),
 // so they still show from above the sea, even kilometres down.
-const anchorGeometry = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
+const anchorGeometry = new THREE.CylinderGeometry(1, 1, 1, MOORING_ANCHOR_SIDES).translate(0, 0.5, 0)
 anchorGeometry.userData.shared = true
 const anchorMaterial = new THREE.MeshStandardMaterial({ color: 0xd9d3c4, emissive: 0x3a3832, roughness: 0.9 })
 anchorMaterial.onBeforeCompile = (shader) => {
@@ -64,13 +64,18 @@ export class MooringCables {
   // toLocal(planetPoint, target): converts planet coordinates to the segment model's coordinates.
   // getSampler(): the terrain height sampler (latDeg, lonDeg) -> { heightMeters } | null, if any yet.
   // shape: catenary constant as a multiple of each leg's length (see catenaryPoints).
-  constructor({ moorings, toLocal, ellipsoid, getSampler, cableRadius, spread, shape, extent }) {
+  constructor({ moorings, toLocal, ellipsoid, getSampler, cableRadius, spread, shape, extent, maxSpacing=1000, maxForkLevels=4, spanPerLength=0.25, isSupportedAt=null, isExcludedAt=null }) {
+    this.isExcludedAt=isExcludedAt
+    this.isSupportedAt=isSupportedAt
     this.moorings = moorings
     this.toLocal = toLocal
     this.ellipsoid = ellipsoid
     this.getSampler = getSampler
     this.cableRadius = cableRadius
     this.spread = spread
+    this.maxSpacing=maxSpacing
+    this.maxForkLevels=maxForkLevels
+    this.spanPerLength=spanPerLength
     this.shape = shape
     this.signature = null
 
@@ -109,7 +114,35 @@ export class MooringCables {
       if (height === null) complete = false
       return { geo, height }
     }
-    for (const { apex, side, attachments } of this.moorings) {
+    const stations=[]
+    for(const mooring of this.moorings) {
+      if(!mooring.pointAt){stations.push(mooring);continue}
+      const lengthAt=(distance,count)=>{
+        const point=mooring.pointAt(distance),at=heightAt(point)
+        const depth=at.height===null?0:at.geo.alt-at.height
+        if(depth<=.5)return null
+        const side=mooring.sideAt(distance)
+        const below=geodeticToECEF(at.geo.lat,at.geo.lon,at.height,this.ellipsoid)
+        const anchor=mooringAnchor(new THREE.Vector3(below.x,below.y,below.z),point,count)
+        const lengths=[Math.hypot(depth*this.spread,depth-(anchor?.exposedHeight??0))]
+        for(const sign of [-1,1]) {
+          const lateral=point.clone().addScaledVector(side,sign*depth*this.spread),at=heightAt(lateral)
+          if(at.height===null)continue
+          const a=geodeticToECEF(at.geo.lat,at.geo.lon,at.height,this.ellipsoid)
+          const end=mooringAnchor(new THREE.Vector3(a.x,a.y,a.z),point,count)
+          if(end)lengths.push(point.distanceTo(end.position))
+        }
+        return Math.min(...lengths)
+      }
+      for(let cursor=mooring.spanStart;cursor<mooring.spanEnd;) {
+        const {end,attachmentDistances}=mooringSpan(cursor,mooring.spanEnd,this.maxSpacing,this.maxForkLevels,this.spanPerLength,lengthAt)
+        cursor=end
+        const distances=attachmentDistances.filter(distance=>!this.isSupportedAt?.(distance)&&!this.isExcludedAt?.(distance))
+        const attachments=distances.map(distance=>mooring.pointAt(distance))
+        if(attachments.length){const apex=attachments.reduce((sum,p)=>sum.add(p),new THREE.Vector3()).divideScalar(attachments.length);stations.push({apex,side:mooring.sideAt((attachmentDistances[0]+attachmentDistances.at(-1))/2),attachments,distances})}
+      }
+    }
+    for (const { apex, side, attachments, distances } of stations) {
       const below = heightAt(apex)
       if (below.height === null) continue                 // terrain not loaded yet
       const depth = below.geo.alt - below.height
@@ -119,11 +152,13 @@ export class MooringCables {
         const at = heightAt(_p)
         const height = at.height ?? below.height
         const anchor = geodeticToECEF(at.geo.lat, at.geo.lon, height, this.ellipsoid)
-        legs.push([apex, new THREE.Vector3(anchor.x, anchor.y, anchor.z), attachments?.length ? attachments : [apex]])
+        const points=attachments?.length?attachments:[apex]
+        const layout=mooringAnchor(new THREE.Vector3(anchor.x,anchor.y,anchor.z),apex,points.length)
+        if(layout){layout.attachmentDistances=distances;legs.push([apex,layout.position,points,layout])}
       }
     }
     this.complete = complete
-    const signature = legs.map(([, anchor]) => `${anchor.x.toFixed(1)},${anchor.y.toFixed(1)},${anchor.z.toFixed(1)}`).join(';')
+    const signature = legs.map(([, anchor,attachments]) => `${anchor.x.toFixed(1)},${anchor.y.toFixed(1)},${anchor.z.toFixed(1)}:${attachments.length}`).join(';')
     if (signature === this.signature) return false
     this.signature = signature
     this.build(legs)
@@ -179,38 +214,25 @@ export class MooringCables {
     // Anchor blocks where the legs meet the sea floor, upright on the local vertical
     const anchors = new THREE.InstancedMesh(anchorGeometry, anchorMaterial, legs.length)
     anchors.name = 'mooringAnchor'
-    legs.forEach(([, anchor], i) => {
-      const base = this.toLocal(anchor, new THREE.Vector3())
-      const top = this.toLocal(_p.copy(anchor).multiplyScalar(1 + ANCHOR_SIZE / anchor.length()), new THREE.Vector3())
-      _q.setFromUnitVectors(_yAxis, _dir.subVectors(top, base).normalize())
-      _s.setScalar(ANCHOR_SIZE)
-      anchors.setMatrixAt(i, _m.compose(base, _q, _s))
+    legs.forEach(([, , ,layout], i) => {
+      const base=this.toLocal(layout.bottom,new THREE.Vector3())
+      const top=this.toLocal(layout.position,new THREE.Vector3())
+      _q.setFromUnitVectors(_yAxis,_dir.subVectors(top,base).normalize())
+      _s.set(layout.radius,layout.height,layout.radius)
+      anchors.setMatrixAt(i,_m.compose(base,_q,_s))
     })
     anchors.computeBoundingSphere()
     this.anchors.add(anchors)
     // The LOD is judged by the nearest part of the cables, which reach down and out to the anchors.
     this.lod.extent = reach
-    this.anchorLod.extent = reach
+    this.anchorLod.size=Math.max(ANCHOR_SIZE,...legs.map(([, , ,a])=>Math.max(a.height,2*a.radius)))
+    this.anchorLod.extent = reach+this.anchorLod.size
   }
 
   // The branches of one leg, from `anchor` up to the tube (forking towards `attachments`, 2^levels points
   // along the bottom of the tube, around `apex`), as [{ points (the segment model's coordinates), radius }].
   branches(apex, anchor, attachments) {
-    const levels = Math.round(Math.log2(attachments.length))
-    const segments = SEGMENTS_PER_FINEST * 2 ** levels
-    const up = apex.clone().add(anchor).normalize() // local vertical (geocentric is close enough here)
-    // The leg's catenary to the apex, from the anchor (t = 0) to the tube (t = 1); forks at t = 1 - 2^-j.
-    const path = catenaryPoints(apex, anchor, up, this.shape, segments)
-    const curve = { getPointAt: u => attachments[Math.min(attachments.length - 1, Math.floor(u * attachments.length))].clone() }
-    const tree = curveForkTree({ curves: [curve], levels })
-    return forkedTether({
-      path: t => {
-        const x = t * segments, i = Math.min(segments - 1, Math.floor(x))
-        return path[i].clone().lerp(path[i + 1], x - i)
-      },
-      end: { tree }, segments,
-      project: p => this.toLocal(p, new THREE.Vector3()),
-    }).map(branch => ({ ...branch, radius: this.cableRadius * Math.sqrt(branch.fraction) }))
+    return mooringBranches.call(this,apex,anchor,attachments)
   }
 
   clear() {

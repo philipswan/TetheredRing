@@ -390,6 +390,7 @@ export function createParameterDefinitions() {
   launcherStabilizationTetherRadius: {value: 0.05, units: 'm', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherStabilizationCatenary: {value: 2, units: '', autoMap: true, min: 0.3, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},   // catenary constant of each tether as a multiple of its length (larger = straighter)
   launcherMassDriverMooringSpacing: {value: 1000, units: 'm', autoMap: true, min: 20, max: 5000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMooringSpanPerCableLength: {value: 0.25, units: '', autoMap: true, min: 0.01, max: 0.5, onChange: 'updateLauncher', folder: 'Launcher'}, // Ring-like fan width / local main cable length.
   launcherMassDriverMooringCableRadius: {value: 0.1, units: 'm', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverMooringSpread: {value: 1, units: '', autoMap: true, min: 0, max: 3, onChange: 'updateLauncher', folder: 'Launcher'},   // sideways distance of each anchor per metre of depth below the tube (1 = 45 degree legs)
   launcherMassDriverMooringForkLevels: {value: 4, units: '', autoMap: true, min: 0, max: 8, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},   // times each mooring leg forks on its way up (like the ring's tethers): it holds the tube at 2^levels points spread over the mooring spacing

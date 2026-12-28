@@ -213,6 +213,7 @@ export class massDriverTubeModel {
     this.showLiftFans = dParamWithUnits['showLiftFans'].value
     this.showMooringCables = dParamWithUnits['showMooringCables'].value
     this.mooringSpacing = dParamWithUnits['launcherMassDriverMooringSpacing'].value
+    this.mooringSpanPerLength = dParamWithUnits.launcherMooringSpanPerCableLength.value
     this.mooringCableRadius = dParamWithUnits['launcherMassDriverMooringCableRadius'].value
     this.mooringSpread = dParamWithUnits['launcherMassDriverMooringSpread'].value
     this.mooringCatenary = dParamWithUnits['launcherMassDriverMooringCatenary'].value
@@ -370,6 +371,19 @@ export class massDriverTubeModel {
     const totalLength = curve.getLength()
     const start = segmentIndex / this.massDriverTubeSegments * totalLength
     const end = (segmentIndex + 1) / this.massDriverTubeSegments * totalLength
+    const moorings=this.mooringDescriptions(curve,start,end,tubeRadius)
+    if (moorings.length === 0) return
+    const cables = new MooringCables({
+      moorings,
+      ...this.mooringOptions(curve),
+      toLocal: (p, target) => target.copy(p).sub(refPoint).applyQuaternion(orientation),
+      extent: tubeSegmentLength / 2,
+    })
+    segmentGroup.add(cables.root)
+  }
+
+  mooringDescriptions(curve,start,end,tubeRadius) {
+    const totalLength=curve.getLength()
     const moorings = []
     // (Half a spacing in from the end of the tube, so that each holds the whole of its spacing.)
     for (let s = (Math.ceil(start / this.mooringSpacing - 0.5) + 0.5) * this.mooringSpacing; s < end; s += this.mooringSpacing) {
@@ -378,26 +392,52 @@ export class massDriverTubeModel {
       if (ecefToGeodetic(point.x, point.y, point.z, this.ellipsoid).alt >= 0) continue
       const upward = curve.getNormalAt(fraction)
       // Where the forks of its legs hold the tube: the bottom of the tube, evenly over the spacing.
-      const count = 2 ** this.mooringForkLevels
-      const attachments = []
-      for (let k = 0; k < count; k++) {
-        const at = Math.min(1, Math.max(0, (s + ((k + 0.5) / count - 0.5) * this.mooringSpacing) / totalLength))
-        attachments.push(curve.getPointAt(at).addScaledVector(curve.getNormalAt(at), -tubeRadius))
+      const spanStart=Math.max(0,s-this.mooringSpacing/2),spanEnd=Math.min(totalLength,s+this.mooringSpacing/2)
+      const pointAt=distance=>{
+        const at=distance/totalLength
+        return curve.getPointAt(at).addScaledVector(curve.getNormalAt(at),-tubeRadius)
       }
-      moorings.push({ apex: point.addScaledVector(upward, -tubeRadius), side: curve.getBinormalAt(fraction), attachments })
+      moorings.push({apex:point.addScaledVector(upward,-tubeRadius),side:curve.getBinormalAt(fraction),
+        spanStart,spanEnd,pointAt,sideAt:distance=>curve.getBinormalAt(distance/totalLength)})
     }
-    if (moorings.length === 0) return
-    const cables = new MooringCables({
-      moorings,
-      toLocal: (p, target) => target.copy(p).sub(refPoint).applyQuaternion(orientation),
+    return moorings
+  }
+
+  mooringOptions(curve) {
+    const totalLength=curve.getLength()
+    return {
+      isExcludedAt:distance=>{
+        const at=curve.findRelevantCurveAt(distance/totalLength),s=distance-at.relevantCurveStartPosition
+        return (this.portalMooringStations??[]).some(p=>p.curveName===at.relevantCurve.name&&Math.abs(p.distance-s)<.01)
+      },
+      isSupportedAt:distance=>{
+        const at=curve.findRelevantCurveAt(distance/totalLength)
+        if(!at.relevantCurve.name.startsWith('launchRampCurve'))return false
+        const s=distance-at.relevantCurveStartPosition
+        return (this.compressionSupportSpans??[]).some(t=>Math.abs(s-t.distance)<=t.span/2)
+      },
       ellipsoid: this.ellipsoid,
       getSampler: () => this.sampleTerrainHeight,
       cableRadius: this.mooringCableRadius,
       spread: this.mooringSpread,
+      maxSpacing: this.mooringSpacing, maxForkLevels: this.mooringForkLevels, spanPerLength: this.mooringSpanPerLength,
       shape: this.mooringCatenary,
-      extent: tubeSegmentLength / 2,
-    })
-    segmentGroup.add(cables.root)
+    }
+  }
+
+  // Run exactly the rendering planner without constructing replacement meshes.
+  planMooringsForSpan(curve,start,end,tubeRadius,sampler=this.sampleTerrainHeight) {
+    const context={...this.mooringOptions(curve),moorings:this.mooringDescriptions(curve,start,end,tubeRadius),
+      isExcludedAt:null,getSampler:()=>sampler,build(legs){this.legs=legs}}
+    MooringCables.prototype.refresh.call(context)
+    return {legs:context.legs??[],complete:context.complete}
+  }
+
+  setPortalMooringStations(stations) {
+    this.portalMooringStations=stations
+    for(const cables of MooringCables.sets)if(cables.isExcludedAt){
+      cables.signature=null;cables.complete=false;cables.refreshedAt=undefined;cables.refresh()
+    }
   }
 
   // Lift fans: every ~4 tube radii along the elevated tube there is a fan on each side (hub, disk and
