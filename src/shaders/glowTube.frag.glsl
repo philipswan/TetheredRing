@@ -14,6 +14,9 @@
 
 #define BOUND_SIGMAS 2.4   // as GlowTube.js
 
+uniform float glowHeadLength;
+uniform float glowHeadBoost;
+uniform float glowDisplayIntensity; // screen contribution after compressing bright light
 uniform vec4 glowClipPlane;   // outside the EET: dot(normal, viewPosition) + w >= 0
 
 varying vec3 vViewPosition;
@@ -86,4 +89,8 @@ void main() {
   vec3 light = vEmission * column;
   gl_FragColor = vec4(1.0 - exp(-light), 1.0);
   #include <colorspace_fragment>
+  // Brighten the attached shock layer without brightening the overlapping wake.
+  // Restore full white intensity over the hull, then fade before the exhaust.
+  float head = 1.0 - smoothstep(0.8 * max(glowHeadLength, 1e-6), max(glowHeadLength, 1e-6), vAxial.x);
+  gl_FragColor.rgb *= min(1.0, glowDisplayIntensity + glowHeadBoost * head);
 }

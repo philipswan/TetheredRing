@@ -21,7 +21,7 @@ export function shockLayerEmission(airSpeed, airDensity) {
 
 // Line emission (display units x m) of the trail at the reference shock-layer emission, and how much
 // brighter the glow around the vehicle itself is than the start of its wake.
-const PLASMA_LINE_EMISSION = 4
+const PLASMA_LINE_EMISSION = 2
 const PLASMA_HEAD_BOOST = 3
 
 // Spreading of the far wake: its radius grows as the cube root of the distance behind the vehicle times
@@ -38,11 +38,12 @@ export function plasmaRadius(s, { noseToBase, bodyRadius, dragArea }) {
   return Math.cbrt(envelope ** 3 + WAKE_SPREAD ** 3 * dragArea * (s - noseToBase))
 }
 
-// Colours of the plasma: the gas around the vehicle is white-hot with the pink of excited nitrogen and
-// oxygen; the wake cools through orange to a dull red. `u` is the age over the cooling time.
-export const PLASMA_HOT = [1.0, 0.78, 0.95]
-const PLASMA_WARM = [1.0, 0.5, 0.25]
-const PLASMA_COOL = [0.85, 0.2, 0.08]
+// Display the plasma as white-hot with a subtly warmer cooling wake. Its final
+// screen contribution is limited separately so white does not obscure the exhaust.
+// `u` is the age over the cooling time.
+export const PLASMA_HOT = [1.0, 1.0, 1.0]
+const PLASMA_WARM = [1.0, 0.94, 0.88]
+const PLASMA_COOL = [0.85, 0.74, 0.65]
 
 export function plasmaWakeColour(u, out = [0, 0, 0]) {
   const a = Math.min(1, u)                         // hot -> warm over the first cooling time
@@ -71,12 +72,11 @@ export function plasmaTrailPoint(age, s, emission, coolingTime, shape, brightnes
 
 // ---- Exhaust plume -------------------------------------------------------------------------------
 
-// Hydrolox exhaust: ratio of specific heats, and the colour of its faint blue-violet core and of the
-// white of a Mach disk.
+// Hydrolox gas dynamics, with an enhanced orange display palette to distinguish
+// the exhaust from the plasma trail.
 export const HYDROLOX_GAMMA = 1.2
-const PLUME_CORE = [0.55, 0.62, 1.0]
-const PLUME_DISK = [1.0, 0.9, 0.82]
-const PLUME_LINE_EMISSION = 0.8   // display units x m at the reference mass flow rate
+const PLUME_CORE = [1.0, 0.25, 0.012]
+const PLUME_LINE_EMISSION = 12.0   // display units x m at the reference mass flow rate
 export const PLUME_MAX_LENGTH = 400      // m: how far behind the nozzle the plume is drawn, at most
 
 // Prandtl-Meyer function (rad): the angle a supersonic flow turns through expanding from Mach 1 to M.
@@ -119,8 +119,8 @@ export function isentropicPressureRatio(M, gamma = HYDROLOX_GAMMA) {
 //   cross-section, or to the base's wake when that is wider. Above most of the air nothing confines it
 //   and it balloons, which is how high-altitude plumes look; its light thins out with its area.
 // - Its light fades over a few Mach-disk distances (0.67 throat diameters x sqrt(chamber / ambient
-//   pressure), the usual correlation for an underexpanded jet). The Mach disk itself is a bright band
-//   while it is close enough to the nozzle to be seen (pressure ratios up to about 10^4).
+//   pressure), the usual correlation for an underexpanded jet). No Mach-disk brightness
+//   band is drawn: the displayed exhaust fades smoothly away from the nozzle.
 export function exhaustPlume(engine, flow, brightness = 1) {
   const { exitRadius, throatRadius, lipAngle, chamberPressure, referenceMassFlowRate } = engine
   const { massFlowRate, exhaustVelocity, ambientPressure, airDensity, airSpeed, wakeRadius } = flow
@@ -137,11 +137,9 @@ export function exhaustPlume(engine, flow, brightness = 1) {
   const turning = prandtlMeyer(Math.max(boundaryMach, 1), gamma) - prandtlMeyer(exitMach, gamma)
   const angle = Math.min(80 * Math.PI / 180, Math.max(2 * Math.PI / 180, lipAngle + turning))
 
-  // How far it is drawn and where the Mach disk is
+  // Use the Mach-disk distance only to determine how far the plume is drawn.
   const machDisk = 0.67 * 2 * throatRadius * Math.sqrt(chamberPressure / pa)
   const length = Math.min(PLUME_MAX_LENGTH, Math.max(6 * exitRadius, 2.5 * machDisk))
-  const diskStrength = Math.min(1, Math.max(0, (4.5 - Math.log10(chamberPressure / pa)) / 1.5))
-  const diskWidth = 0.12 * machDisk
 
   // Widest radius: confined by the oncoming air (thrust over dynamic pressure), or the wake's
   const thrust = massFlowRate * exhaustVelocity
@@ -149,18 +147,17 @@ export function exhaustPlume(engine, flow, brightness = 1) {
   const confined = q > 0 ? Math.sqrt(thrust / (Math.PI * q)) : Infinity
   const widest = Math.max(exitRadius * 1.05, Math.min(Math.max(confined, wakeRadius), length * Math.tan(angle)))
   const spread = widest - exitRadius
-  const slope = Math.tan(angle)
 
   const k = PLUME_LINE_EMISSION * brightness * massFlowRate / Math.max(1e-9, referenceMassFlowRate)
   return {
     length,
     radiusAt(x) {
-      return exitRadius + spread * (1 - Math.exp(-x * slope / spread))
+      // A gradual display envelope avoids a bulb immediately behind the nozzle.
+      return exitRadius + spread * Math.min(1, Math.max(0, x / length))
     },
     lineEmissionAt(x, rgb) {
       const core = Math.exp(-3 * x / length) * (1 - x / length)
-      const disk = diskStrength > 0 && diskWidth > 0 ? 4 * diskStrength * Math.exp(-(((x - machDisk) / diskWidth) ** 2)) : 0
-      for (let i = 0; i < 3; i++) rgb[i] = k * (core * PLUME_CORE[i] + disk * PLUME_DISK[i])
+      for (let i = 0; i < 3; i++) rgb[i] = k * core * PLUME_CORE[i]
       return rgb
     },
   }

@@ -48,7 +48,7 @@ test('trail: brightest around the vehicle, then fading and reddening with age; s
   close(at(0.006, 45, 2)[0], 2 * base[0], 1e-12, 'brightness parameter')
 })
 
-test('exhaust plume: none without flow; wider and longer into thinner air; a Mach disk only near sea level', () => {
+test('exhaust plume: none without flow; wider and longer into thinner air; smoothly fading without a Mach-disk band', () => {
   const engine = { exitRadius: 1.67, throatRadius: 0.2, lipAngle: 0.18, chamberPressure: 20.6e6, referenceMassFlowRate: 20 }
   const flowAt = (altitude, massFlowRate = 15) => ({
     massFlowRate, exhaustVelocity: 4400, ambientPressure: earthPressure(altitude),
@@ -65,8 +65,14 @@ test('exhaust plume: none without flow; wider and longer into thinner air; a Mac
   const rgbLow = low.lineEmissionAt(1, [0, 0, 0])
   const rgbMore = exhaustPlume(engine, flowAt(32000, 30)).lineEmissionAt(1, [0, 0, 0])
   close(rgbMore[2], 2 * rgbLow[2], 1e-9)
-  // At sea level the Mach disk is a bright band a few metres behind the nozzle
-  const sea = exhaustPlume(engine, { ...flowAt(0), airSpeed: 0 })
-  const machDisk = 0.67 * 2 * engine.throatRadius * Math.sqrt(engine.chamberPressure / earthPressure(0))
-  assert.ok(sea.lineEmissionAt(machDisk, [0, 0, 0])[0] > 2 * sea.lineEmissionAt(machDisk * 0.5, [0, 0, 0])[0])
+  // No detached bright band anywhere along the exhaust, including sea-level flow.
+  for (const altitude of [0, 32000, 90000]) {
+    const plume = exhaustPlume(engine, flowAt(altitude))
+    let previous = plume.lineEmissionAt(0, [0, 0, 0])
+    for (let step = 1; step <= 256; step++) {
+      const rgb = plume.lineEmissionAt(plume.length * step / 256, [0, 0, 0])
+      rgb.forEach((value, channel) => assert.ok(value >= 0 && value <= previous[channel], 'exhaust fades monotonically'))
+      previous = rgb
+    }
+  }
 })

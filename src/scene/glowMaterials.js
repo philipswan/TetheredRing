@@ -24,7 +24,7 @@ export function glowTubeMaterial() {
   if (glowTube) return glowTube
   glowTube = new THREE.ShaderMaterial({
     name: 'glowTube',
-    uniforms: { glowPixelAngle: { value: 0 }, glowClipPlane: { value: new THREE.Vector4(0, 0, 0, 1) } },
+    uniforms: { glowPixelAngle: { value: 0 }, glowDisplayIntensity: { value: 1 }, glowHeadLength: { value: 0 }, glowHeadBoost: { value: 0 }, glowClipPlane: { value: new THREE.Vector4(0, 0, 0, 1) } },
     vertexShader: glowTubeVertexShader,
     fragmentShader: glowTubeFragmentShader,
     side: THREE.BackSide,
@@ -34,6 +34,9 @@ export function glowTubeMaterial() {
   })
   const parentToView = new THREE.Matrix4(), viewPlane = new THREE.Plane()
   glowTube.onBeforeRender = (_renderer, _scene, camera, _geometry, tube) => {
+    glowTube.uniforms.glowDisplayIntensity.value = tube.displayIntensity ?? 1
+    glowTube.uniforms.glowHeadLength.value = tube.displayHeadLength ?? 0
+    glowTube.uniforms.glowHeadBoost.value = tube.displayHeadBoost ?? 0
     const uniform = glowTube.uniforms.glowClipPlane.value
     if (tube.clipPlane) {
       parentToView.multiplyMatrices(camera.matrixWorldInverse, tube.parent.matrixWorld)

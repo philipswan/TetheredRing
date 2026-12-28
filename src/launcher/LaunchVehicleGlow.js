@@ -142,6 +142,8 @@ export class LaunchVehicleGlow {
       trail: new GlowTube(TRAIL_RINGS, this.material, { name: 'launchVehiclePlasma' }),
       plume: new GlowTube(PLUME_RINGS, this.material, { name: 'launchVehicleExhaust' }),
     }
+    // Keep saturated plasma from washing out the orange exhaust in screen blending.
+    tubes.trail.displayIntensity = 0.4
     tubes.trail.visible = false
     tubes.plume.visible = false
     this.root.add(tubes.trail, tubes.plume)
@@ -154,6 +156,8 @@ export class LaunchVehicleGlow {
       tubes = this.spare.pop() ?? this.newTubes()
       this.inUse.set(launchIndex, tubes)
     }
+    tubes.trail.displayHeadLength = this.noseToBase * this.visualLengthScale
+    tubes.trail.displayHeadBoost = 0.6
     tubes.trail.visible = false
     tubes.plume.visible = false
     return tubes
@@ -269,7 +273,7 @@ export class LaunchVehicleGlow {
       plume.lineEmissionAt(x, rgb)
       const area = Math.PI * sigma * sigma
       tube.addRing(exit.x - back.x * x * this.visualLengthScale, exit.y - back.y * x * this.visualLengthScale, exit.z - back.z * x * this.visualLengthScale, sigma * this.visualRadiusScale, rgb[0] / area, rgb[1] / area, rgb[2] / area)
-      peak = Math.max(peak, rgb[2] / area)
+      peak = Math.max(peak, ...rgb.map(channel => channel / area))
     }
     tube.end()
     if (peak < MIN_EMISSION) tube.visible = false
