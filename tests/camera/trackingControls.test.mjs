@@ -217,3 +217,20 @@ test('Classic startup tracking can preserve the composed view without a reorient
   advance(1)
   assert.ok(c.camera.position.distanceTo(before) > 100, 'vehicle following must still translate the camera')
 })
+
+test('Classic object-frame follow preserves camera and target offsets through pitch and roll',t=>{
+ const {controller:c,options}=fixture(t)
+ options.store.derived.trackingMode.value=1
+ let point=new THREE.Vector3(radius,0,0),q=new THREE.Quaternion()
+ const forward=new THREE.Vector3(0,1,0),upward=new THREE.Vector3(1,0,0)
+ const offset=new THREE.Vector3(500,200,1000),targetOffset=new THREE.Vector3(0,80,0)
+ c.setState({position:point.clone().add(offset).toArray(),target:point.clone().add(targetOffset).toArray(),up:upward.toArray(),orbitUp:upward.toArray(),fov:45})
+ c.follow({type:'shotAnchor',frame:'world',getPosition:()=>point.clone(),getFrame:()=>({forward:forward.clone().applyQuaternion(q),upward:upward.clone().applyQuaternion(q)})},{aim:false})
+ c.updateTracking()
+ q.setFromAxisAngle(forward,.8).premultiply(new THREE.Quaternion().setFromAxisAngle(upward,.5))
+ point=new THREE.Vector3(radius+200,500,-700)
+ c.updateTracking()
+ near(c.camera.position.distanceTo(point.clone().add(offset.clone().applyQuaternion(q))),0)
+ near(c.controls.target.distanceTo(point.clone().add(targetOffset.clone().applyQuaternion(q))),0)
+ near(c.camera.up.distanceTo(upward.clone().applyQuaternion(q)),0)
+})

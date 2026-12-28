@@ -2,11 +2,13 @@ import * as THREE from 'three'
 import * as TWEEN from '@tweenjs/tween.js'
 import { OrbitControls } from './OrbitControlsModified.js'
 import { ObjectTracker, TRACKABLE_TYPES } from './ObjectTracker.js'
+import {lookRotation} from './cameraMath.js'
 
 const _offset = new THREE.Vector3()
 const _a = new THREE.Vector3()
 const _b = new THREE.Vector3()
 const _q = new THREE.Quaternion()
+const _previousTrackingQuaternion = new THREE.Quaternion()
 
 // Everything that moves the camera: orbit controls, object tracking, tweened moves, the zoom/climb
 // animations and the follow-elevator/transit modes. Interactive zoom and retargeting use real time,
@@ -219,17 +221,25 @@ export class ClassicCameraController {
       else {
         if (d.trackingMode.value === 1 && frame && this.lastTrackingFrame) {
           // "Selfie stick": keep the camera fixed relative to the object's orientation.
-          _q.setFromUnitVectors(this.lastTrackingFrame.forward.clone().normalize(), frame.forward.clone().normalize())
+          if(frame.upward&&this.lastTrackingFrame.upward){
+            lookRotation(frame.forward,frame.upward,_q)
+            lookRotation(this.lastTrackingFrame.forward,this.lastTrackingFrame.upward,_previousTrackingQuaternion)
+            _q.multiply(_previousTrackingQuaternion.invert())
+          } else _q.setFromUnitVectors(this.lastTrackingFrame.forward.clone().normalize(), frame.forward.clone().normalize())
         }
         else {
           // "Drone": keep the camera fixed relative to the local vertical.
           _q.setFromUnitVectors(_a.copy(this.lastTrackingPoint).normalize(), _b.copy(point).normalize())
         }
-        const cameraOffset = _a.copy(this.camera.position).sub(c.target).applyQuaternion(_q)
-        c.target.add(_offset)
+        // In the object's frame both offsets turn about the component itself,
+        // including an orbit target offset from its centre.
+        const inObjectFrame=d.trackingMode.value===1&&frame&&this.lastTrackingFrame
+        const cameraOffset = _a.copy(this.camera.position).sub(inObjectFrame?this.lastTrackingPoint:c.target).applyQuaternion(_q)
+        if(inObjectFrame)c.target.sub(this.lastTrackingPoint).applyQuaternion(_q).add(point)
+        else c.target.add(_offset)
         c.upDirection.applyQuaternion(_q)
         this.camera.up.applyQuaternion(_q)
-        this.camera.position.copy(c.target).add(cameraOffset)
+        this.camera.position.copy(inObjectFrame?point:c.target).add(cameraOffset)
       }
     }
     this.lastTrackingPoint = point.clone()
