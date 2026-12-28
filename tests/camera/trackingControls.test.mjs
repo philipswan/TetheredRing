@@ -234,3 +234,13 @@ test('Classic object-frame follow preserves camera and target offsets through pi
  near(c.controls.target.distanceTo(point.clone().add(targetOffset.clone().applyQuaternion(q))),0)
  near(c.camera.up.distanceTo(upward.clone().applyQuaternion(q)),0)
 })
+
+test('underground camera clearance is disabled only by the inspection preset option',t=>{
+ const {controller:c,options}=fixture(t,CameraController)
+ const point=new THREE.Vector3(radius-100,0,0),normal=point.clone()
+ assert.equal(c.keepAboveGround(normal),true)
+ options.nonGUIParams.allowUndergroundCamera=true
+ const inspection=point.clone()
+ assert.equal(c.keepAboveGround(inspection),false)
+ near(inspection.distanceTo(point),0)
+})

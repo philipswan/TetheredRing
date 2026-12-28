@@ -422,6 +422,7 @@ export class CameraController {
 
   // Lifts a position that is too close to (or under) the ground. Returns true if it moved.
   keepAboveGround(position) {
+    if(this.nonGUIParams?.allowUndergroundCamera)return false
     const clearance = this.param('cameraMinGroundClearance', 1.5)
     const h = this.heightAboveGround(position)
     if (!(h < clearance)) return false
