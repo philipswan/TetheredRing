@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Box3, BoxGeometry, Mesh, Raycaster, Triangle, Scene, Vector3 } from 'three'
+import { Box3, BoxGeometry, Mesh, Raycaster, Triangle, Scene, Vector3, Matrix4 } from 'three'
 import { createAdaptiveNutBodyGeometry } from '../../src/launcher/AdaptiveNutGeometry.js'
 import { adaptiveNutBodyEnvelope, launchBodyColors, nutToSledGap } from '../../src/launcher/launchAssemblyLayout.js'
 import { adaptiveNutFrontReach } from '../../src/launcher/AdaptiveNut.js'
@@ -343,5 +343,42 @@ test('crew checkbox rebuilds the pooled vehicle and restores the opaque hull whe
     assert.equal(model.children[0].material.transparent,visible)
     assert.equal(model.children[0].material.opacity,visible ? .35 : 1)
     previous=model
+  }
+})
+
+test('default acceleration capsules contain every vertex of the real male and female crew assets',async t=>{
+  const loader=new GLTFLoader(),figures={}
+  for(const sex of ['male','female']){
+    const bytes=readFileSync(new URL(`../../models/${sex}_mannequin.glb`,import.meta.url))
+    figures[sex]=(await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')).scene
+  }
+  t.mock.method(GLTFLoader.prototype,'load',(url,onLoad)=>onLoad({scene:figures[url.endsWith('female_mannequin.glb')?'female':'male'].clone()}))
+  for(const [vehicleScale,sx,sy,sz] of [[1,1,1,1],[1.5,2,3,4]]){
+    const p=params({showLaunchVehicleCrew:true,launchVehicleCrewCount:2,launchVehicleScaleFactor:vehicleScale,
+      launchSystemRightwardScaleFactor:sx,launchSystemForwardScaleFactor:sy,launchSystemUpwardScaleFactor:sz})
+    const models=[];new launchVehicleModel(p,new Scene(),models)
+    await new Promise(resolve=>setImmediate(resolve))
+    const crews=models[0].getObjectByName('Crews')
+    assert.equal(crews.children.length,2)
+    const radius=p.launchVehicleCrewCapsuleDiameter.value/2,halfLength=p.launchVehicleCrewCapsuleLength.value/2
+    for(const pod of crews.children){
+      pod.rotation.set(.3,.4,.5);models[0].updateMatrixWorld(true)
+      const inverse=pod.matrixWorld.clone().invert(),point=new Vector3(),matrix=new Matrix4()
+      let count=0
+      pod.getObjectByName('Crew').traverse(mesh=>{
+        const positions=mesh.geometry?.attributes.position;if(!positions)return
+        matrix.multiplyMatrices(inverse,mesh.matrixWorld)
+        for(let i=0;i<positions.count;i++){
+          point.fromBufferAttribute(positions,i).applyMatrix4(matrix);count++
+          assert.ok(Math.abs(point.x)<halfLength-.05,'Human head and feet require end clearance')
+          assert.ok(Math.hypot(point.y,point.z)<radius-.025,'Human arms require radial clearance')
+        }
+      })
+      assert.ok(count>3000,'Check the real mannequin vertices, not a bounding-box substitute')
+      const capsule=pod.children.find(child=>child.isMesh)
+      near(capsule.geometry.parameters.radiusTop,radius)
+      near(capsule.geometry.parameters.height,2*halfLength)
+      const scale=capsule.getWorldScale(new Vector3());near(scale.x,1);near(scale.y,1);near(scale.z,1)
+    }
   }
 })

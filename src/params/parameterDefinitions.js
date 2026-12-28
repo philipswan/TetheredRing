@@ -315,8 +315,9 @@ export function createParameterDefinitions() {
   launchVehicleSpacingInSeconds: {value: 20, units: 's', autoMap: true, min: 0.1, max: 7200, onChange: 'updateLauncher', folder: 'Launcher'},
   numVirtualLaunchVehicles: {value: 1, units: '', autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleNumModels: {value: 1, units: '', autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
-  launchVehicleCrewCapsuleDiameter: {value: 0.5, units: 'm', autoMap: true, min: 0.1, max: 3, onChange: 'updateLauncher', folder: 'Launcher'},
-  launchVehicleCrewCapsuleLength: {value: 2.2, units: 'm', autoMap: true, min: 0.5, max: 10, onChange: 'updateLauncher', folder: 'Launcher'},
+  // Native male/female mannequins need up to 0.572 m across and 1.80 m head to foot.
+  launchVehicleCrewCapsuleDiameter: {value: 0.65, units: 'm', autoMap: true, min: 0.1, max: 3, onChange: 'updateLauncher', folder: 'Launcher'},
+  launchVehicleCrewCapsuleLength: {value: 2.0, units: 'm', autoMap: true, min: 0.5, max: 10, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleCrewCount: {value: 4, units: '', autoMap: true, min: 0, max: 50, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleCrewForwardSpacing: {value: 1.6, units: 'm', autoMap: true, min: 0.1, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherEntranceAirlockAdditionalLength: {value: 250-50, units: 'm', autoMap: true, min: 0, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
