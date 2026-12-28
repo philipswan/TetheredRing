@@ -355,7 +355,7 @@ export class virtualLaunchVehicle extends MovingVirtualObject {
   // Parameters that change the procedurally generated vehicle model (offsets/spacing only affect placement).
   static signatureOf(dParamWithUnits) {
     return parameterSignature(dParamWithUnits,
-      ['launchVehicle', 'launchSystem', 'launchFromPlanet', 'showLaunchVehiclePointLight', 'launchVehicleMassDriverForwardAcceleration'],
+      ['launchVehicle', 'launchSystem', 'launchFromPlanet', 'showLaunchVehiclePointLight', 'showLaunchVehicleCrew', 'launchVehicleMassDriverForwardAcceleration'],
       ['Spacing', 'Offset', 'CameraRange', 'Mass', 'Thrust', 'FlowRate', 'Exhaust', 'Desired', 'Drag', 'TipRadius', 'Plasma', 'ChamberPressure'])
   }
 

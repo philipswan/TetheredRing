@@ -8,7 +8,7 @@ import { adaptiveNutFrontReach } from '../../src/launcher/AdaptiveNut.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { ParameterStore } from '../../src/params/ParameterStore.js'
 import { createParameterDefinitions } from '../../src/params/parameterDefinitions.js'
-import { createLaunchVehicleGeometry, launchVehicleModel, launchVehicleNozzleDimensions } from '../../src/launcher/LaunchVehicle.js'
+import { createLaunchVehicleGeometry, launchVehicleModel, virtualLaunchVehicle, launchVehicleNozzleDimensions } from '../../src/launcher/LaunchVehicle.js'
 import { createLaunchSledGeometry, launchSledLayout } from '../../src/launcher/LaunchSledGeometry.js'
 import { launchSledModel, launchSledFrontReach, virtualLaunchSled } from '../../src/launcher/LaunchSled.js'
 import { massDriverRailModel, virtualMassDriverRail } from '../../src/launcher/MassDriverRail.js'
@@ -318,4 +318,30 @@ test('nut body brackets the grappler span, shares the sled rail wrap and leaves 
     }
   }
   assert.notEqual(launchBodyColors.sled,launchBodyColors.adaptiveNut)
+})
+
+test('crew checkbox rebuilds the pooled vehicle and restores the opaque hull when unchecked',async t=>{
+  await import('../support/rawImports.mjs')
+  const {launcher}=await import('../../src/launcher/launcher.js')
+  t.mock.method(GLTFLoader.prototype,'load',(_url,onLoad)=>onLoad({scene:new Scene()}))
+  t.mock.method(virtualLaunchVehicle,'removeAllVirtualObjects',()=>{})
+  const saved={pool:virtualLaunchVehicle.unallocatedModels,signature:virtualLaunchVehicle.poolSignature}
+  virtualLaunchVehicle.unallocatedModels=[];virtualLaunchVehicle.poolSignature=null
+  t.after(()=>{
+    virtualLaunchVehicle.disposePool()
+    virtualLaunchVehicle.unallocatedModels=saved.pool;virtualLaunchVehicle.poolSignature=saved.signature
+  })
+  const p=params(),fixture={effectiveParams:p=>p,objectClasses:[virtualLaunchVehicle],scene:new Scene(),gravityAtLauncherLocation:9.81}
+  let previous=null
+  for(const visible of [false,true,false]) {
+    p.showLaunchVehicleCrew.value=visible
+    launcher.prototype.buildModelPools.call(fixture,p)
+    await new Promise(resolve=>setImmediate(resolve))
+    const model=virtualLaunchVehicle.unallocatedModels[0]
+    assert.notEqual(model,previous)
+    assert.equal(!!model.getObjectByName('Crews'),visible)
+    assert.equal(model.children[0].material.transparent,visible)
+    assert.equal(model.children[0].material.opacity,visible ? .35 : 1)
+    previous=model
+  }
 })
