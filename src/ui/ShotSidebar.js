@@ -481,9 +481,15 @@ export class ShotSidebar {
     this.orientRow = this.row('Camera frame', orient)
     const speed = field(plain('select', { class: 'ss-select' }), () => key().speed ?? 1)
     const speedNumber = field(plain('input', { type: 'number', class: 'ss-number', step: 'any', min: 0 }), () => key().speed ?? 1)
+    let speedOptionsSignature = ''
     const fillSpeeds = () => {
+      if (document.activeElement === speed) return
       const current = key().speed ?? 1
-      speed.replaceChildren(...[...new Set([...TIME_SPEEDS, current])].sort((a, b) => a - b).map(v => el('option', { value: String(v), textContent: speedText(v) })))
+      const values = [...new Set([...TIME_SPEEDS, current])].sort((a, b) => a - b)
+      const signature = values.join(',')
+      if (signature === speedOptionsSignature) return
+      speed.replaceChildren(...values.map(v => el('option', { value: String(v), textContent: speedText(v) })))
+      speedOptionsSignature = signature
     }
     this.editorSyncs.unshift(fillSpeeds)
     speed.addEventListener('change', () => { set({ speed: Number(speed.value) }); speed.blur() })
