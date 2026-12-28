@@ -269,8 +269,7 @@ export class App {
     this.planet.setVisible(d.showEarthsSurface.value)
     this.planet.setSeaIceVisible(d.showSeaIce.value)
     if (this.planetSpec.name === 'Earth' && this.planetSpec.hasOcean) {
-      this.clouds = new Clouds(this.planet, this.planetCoordSys)
-      this.clouds.enabled = d.showClouds.value
+      this.applyCloudSettings(d)
       this.sailboats = new Sailboats(this.planet, this.planetCoordSys, this.planetSpec.ellipsoid)
       this.sailboats.setVisible(d.showSailboats.value)
       if (this.lighting.enableLocalShadows()) this.sailboats.setShadowLight(this.lighting.sunLight)
@@ -289,6 +288,19 @@ export class App {
       })
       this.applyOceanSettings(d)
     }
+  }
+
+  // Generate cloud textures only when clouds are first enabled. Keep the instance
+  // for later toggles so enabling them again does not repeat the expensive work.
+  applyCloudSettings(d) {
+    if (this.planetSpec.name !== 'Earth' || !this.planetSpec.hasOcean) return
+    if (d.showClouds.value && !this.clouds) {
+      this.clouds = new Clouds(this.planet, this.planetCoordSys)
+      const quality = this.shots?.recordingSize ? QUALITY_PRESETS.high : this.quality.preset
+      this.clouds.resolution = quality.clouds
+      this.clouds.setFeatures(quality.cloudFeatures)
+    }
+    if (this.clouds) this.clouds.enabled = d.showClouds.value
   }
 
   // The sea follows the planet surface's visibility (presets that hide the planet behind a background
@@ -621,7 +633,7 @@ export class App {
       adjustOcean: visibility((p) => this.applyOceanSettings(p)),
       adjustSeaIce: visibility((p) => this.planet.setSeaIceVisible(p.showSeaIce.value)),
       adjustSailboats: visibility((p) => this.sailboats?.setVisible(p.showSailboats.value)),
-      adjustClouds: visibility((p) => { if (this.clouds) this.clouds.enabled = p.showClouds.value }),
+      adjustClouds: visibility((p) => this.applyCloudSettings(p)),
       adjustViewStatus: visibility((p) => this.viewStatus?.setVisible(p.showViewStatus.value)),
       adjustContainerShips: visibility((p) => this.containerShips?.setVisible(p.showContainerShips.value)),
       adjustOceanTerminal: visibility((p) => this.oceanTerminal?.setVisible(p.showLauncherOceanTerminal.value)),
