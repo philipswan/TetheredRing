@@ -152,7 +152,7 @@ export class PixelLOD extends THREE.LOD {
     const distance = Math.max(1e-3, _cameraPosition.distanceTo(_objectPosition) - this.extent * renderedScale)
     // projectionMatrix[5] = 1 / tan(fovY / 2); half the viewport spans that.
     const pixelsPerRadian = camera.projectionMatrix.elements[5] * PixelLOD.viewportHeight / 2
-    return this.size * renderedScale / distance * pixelsPerRadian / PixelLOD.lodBias
+    return this.size * renderedScale / (camera.isOrthographicCamera?1:distance) * pixelsPerRadian / PixelLOD.lodBias
   }
 
   update(camera) {

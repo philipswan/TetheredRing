@@ -15,9 +15,10 @@ import { PixelLOD } from './PixelLOD.js'
 
 export const SubPixelFade = {
   // Shared by every faded material.
-  uniforms: { subPixelFadePixelsPerRadian: { value: 1300 } },
+  uniforms: { subPixelFadePixelsPerRadian: { value: 1300 }, subPixelFadeOrthographic: { value: 0 } },
 
   update(camera, viewportHeight) {
+    SubPixelFade.uniforms.subPixelFadeOrthographic.value = camera.isOrthographicCamera?1:0
     SubPixelFade.uniforms.subPixelFadePixelsPerRadian.value = camera.projectionMatrix.elements[5] * viewportHeight / 2 / PixelLOD.lodBias
   },
 
@@ -31,12 +32,14 @@ export function withSubPixelFade(material, { size, fullPixels = 1.5, exponent = 
   if (!material.transparent) material.alphaHash = true
   material.onBeforeCompile = (shader) => {
     shader.uniforms.subPixelFadePixelsPerRadian = SubPixelFade.uniforms.subPixelFadePixelsPerRadian
+    shader.uniforms.subPixelFadeOrthographic = SubPixelFade.uniforms.subPixelFadeOrthographic
     shader.uniforms.subPixelFadeSize = { value: size }
     shader.uniforms.subPixelFadeFullPixels = { value: fullPixels }
     shader.uniforms.subPixelFadeExponent = { value: exponent }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 uniform float subPixelFadePixelsPerRadian;
+uniform float subPixelFadeOrthographic;
 uniform float subPixelFadeSize;
 uniform float subPixelFadeFullPixels;
 uniform float subPixelFadeExponent;
@@ -47,7 +50,7 @@ varying float vSubPixelFade;`)
 #else
   vec4 subPixelFadeCentre = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
 #endif
-  float subPixelFadeRatio = subPixelFadeSize * subPixelFadePixelsPerRadian / max(length(subPixelFadeCentre.xyz), 1e-3) / subPixelFadeFullPixels;
+  float subPixelFadeRatio = subPixelFadeSize * subPixelFadePixelsPerRadian / mix(max(length(subPixelFadeCentre.xyz), 1e-3), 1.0, subPixelFadeOrthographic) / subPixelFadeFullPixels;
   vSubPixelFade = pow(clamp(subPixelFadeRatio, 0.0, 1.0), subPixelFadeExponent);`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
