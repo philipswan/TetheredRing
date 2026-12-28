@@ -139,3 +139,20 @@ test('time clamps to launch bounds and invalid slot selections fail explicitly',
   for (const slot of [-1, count, 0.5, NaN, Infinity]) assert.throws(() => playback.atTime(0, slot), RangeError)
   near(playback.atTime(50).distance, screwStateAtTime(motion, 50).s)
 })
+
+test('overhead recovery uses the production unloaded equal-force braking model',()=>{
+ const definitions=createParameterDefinitions();applyPreset('toMarsHawaii',definitions,{})
+ const p=new ParameterStore(definitions).derived
+ p.launcherArchitecture.value=1
+ const overhead=createGrapplerLaunchPlayback(p)
+ const mass=p.launcherAdaptiveNutMass.value
+ const loaded=mass+p.launchSledMass.value+p.launchVehicleEmptyMass.value+p.launchVehiclePayloadMass.value+p.launchVehiclePropellantMass.value
+ near(overhead.braking.deceleration*mass,loaded*overhead.motion.acceleration,1e-6)
+ assert.ok(overhead.recovery,'production recovery route is present')
+ const peakTime=overhead.motion.brakingStartTime+overhead.braking.rampTime+overhead.braking.holdTime/2
+ near(overhead.atTime(peakTime).forwardForce,-loaded*overhead.motion.acceleration,1e-6)
+ p.launcherArchitecture.value=0
+ const shared=createGrapplerLaunchPlayback(p)
+ assert.equal(shared.recovery,null)
+ assert.notEqual(shared.braking.deceleration,overhead.braking.deceleration)
+})

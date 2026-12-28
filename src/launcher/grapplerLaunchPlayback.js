@@ -1,3 +1,4 @@
+import {separateNutRecovery,designNutRecovery} from './separateNutRecovery.js'
 import { getPlanetSpec } from '../physics/planets.js'
 import { geodeticToECEF } from '../physics/geodesy.js'
 import { adaptiveNutFrontReach, virtualAdaptiveNut } from './AdaptiveNut.js'
@@ -39,13 +40,14 @@ export function createGrapplerLaunchPlayback(params) {
       : exitVelocity ** 2 / Math.max(1, p('launcherRampTurningRadius')) + planet.gravitationalParameter / radius ** 2,
     transitionSeconds: p('launchVehicleAccelerationTransitionTime'),
     upwardJerk: p('launcherMassDriverUpwardJerk'), mu: planet.gravitationalParameter })
+  const recovery=separateNutRecovery(effectiveParams)?designNutRecovery(effectiveParams,ramp,planet.gravitationalParameter,[0,0,0]):null
   const frontReach = adaptiveNutFrontReach(effectiveParams)
   const halfBodyLength = p('adaptiveNutBodyLength') / 2 * p('launchSystemForwardScaleFactor')
   const stopClearance = p('adaptiveNutStopClearance')
   const station = planet.name === 'Moon' ? null : Math.min(stashingRampStation(ramp),
     ramp.length - (frontReach - halfBodyLength) - stopClearance)
   const stopOrigin = station === null ? ramp.length - frontReach - stopClearance : station - halfBodyLength
-  const braking = jerkLimitedBrakingProfile({ initialSpeed: ramp.detach.v,
+  const braking = recovery?.braking ?? jerkLimitedBrakingProfile({ initialSpeed: ramp.detach.v,
     stopDistance: stopOrigin - ramp.detach.s, jerk: p('adaptiveNutDecelerationJerk'),
     radiusAt: s => ramp.atDistance(ramp.detach.s + s).r, mu: planet.gravitationalParameter })
   const handoff = nutElectromagneticHandoff(braking, p('adaptiveNutElectromagneticBrakingEntrySpeed'))
@@ -152,5 +154,5 @@ export function createGrapplerLaunchPlayback(params) {
       threadStarts: poses.grapplerThreadStarts[requestedSlot], screwWindow, contact, poses }
   }
   return { motion, threadLayout, screwStartDistance, feederTime, endTime: motion.duration,
-    ramp, braking, handoff, params: effectiveParams, nut, atTime }
+    ramp, recovery, braking, handoff, params: effectiveParams, nut, atTime }
 }

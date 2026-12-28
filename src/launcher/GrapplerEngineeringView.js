@@ -26,6 +26,7 @@ const forceColors = { total: '#ffdd66', x: '#ff8877', y: '#88ee99', z: '#66ccff'
 export function startGrapplerEngineeringView(container) {
   const definitions = createParameterDefinitions()
   applyPreset('toMarsHawaii', definitions, {})
+  definitions.launcherArchitecture.value = 1
   const store = new ParameterStore(definitions)
   const params = store.derived
   const p = key => params[key].value
