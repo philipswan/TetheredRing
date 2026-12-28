@@ -56,3 +56,21 @@ test('drag reference area uses the sled section and physical scales, never visua
   assert.ok(launchSledFrontalArea(p)>0)
   assert.notEqual(launchSledFrontalArea(p),area)
 })
+
+test('storage centre remains on the ramp even when return braking distance is shorter than the sled offset',async()=>{
+  await import('../support/rawImports.mjs')
+  const {launcher}=await import('../../src/launcher/launcher.js')
+  const {Vector3}=await import('three')
+  const {launchSledLayout}=await import('../../src/launcher/LaunchSledGeometry.js')
+  const params=createParameterDefinitions(),layout=launchSledLayout(params)
+  const offset=(layout.aft+layout.length/2)*params.launchSystemForwardScaleFactor.value
+  assert.ok(offset>0)
+  const path={getLength:()=>20000,getPointAt:()=>new Vector3(6371000,0,0)}
+  const fixture={recoveryParams:params,recoverySpecs:{},mu:0,launchSledBrakingDeceleration:100000,
+    stopDistance:()=>20000,rampStartDistance:()=>0,launchRampCurve:[null,{getLength:()=>10000}]}
+  const profile=launcher.prototype.fallBackFor.call(fixture,path)
+  assert.ok(profile.brakingDistance<offset)
+  near(profile.brakingStartDistance+offset,10000)
+  near(fixture.stashingRampDistance,10000-profile.brakingDistance)
+  assert.ok(fixture.stashingRampDistance<10000)
+})

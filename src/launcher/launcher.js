@@ -822,8 +822,12 @@ export class launcher {
     // Cd=1 is an adjustable blunt-body estimate pending sled aerodynamic data.
     const dragFactor=0.5*density*params.launchSledCoefficientOfDrag.value*area/params.launchSledMass.value
     const profile=poweredSledReturnProfile({startDistance:this.stopDistance(path),
-      rampStartDistance:rampStart,rampTopDistance:rampStart+this.launchRampCurve[1].getLength(),
-      radiusAt:s=>path.getPointAt(Math.max(0,Math.min(1,s/length))).length(),mu:this.mu,
+      // Motion uses the vehicle reference point; storage uses the sled centre.
+      // Start braking when the sled centre reaches the ramp top, so a short
+      // braking run (e.g. Hawaii) cannot leave its receiving centre in the EET.
+      rampStartDistance:rampStart-centreOffset,
+      rampTopDistance:rampStart+this.launchRampCurve[1].getLength()-centreOffset,
+      radiusAt:s=>path.getPointAt(Math.max(0,Math.min(1,(s+centreOffset)/length))).length(),mu:this.mu,
       brakeAcceleration:this.launchSledBrakingDeceleration,
       motorAcceleration:params.launchSledReturnMotorAcceleration.value,
       cutoffSpeed:params.launchSledReturnMotorCutoffSpeed.value,dragFactor})
