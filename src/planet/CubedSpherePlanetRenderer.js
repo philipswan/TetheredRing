@@ -2838,7 +2838,8 @@ if (seafloorView < 1.0 && vSeafloorAltitude < ${SEA_ICE_SHORE_HEIGHT.toFixed(1)}
         sampler = this._fetchFixedHeights({ id: key, face: f.face, lod, x, y }, meta);
         this._fixedHeights.set(key, sampler);
       }
-      return sampler;
+      const loaded = await sampler.catch(() => null);
+      if (loaded) return loaded; // Missing/corrupt finest tiles can fall back to a valid ancestor.
     }
     return null;
   }
@@ -2849,6 +2850,13 @@ if (seafloorView < 1.0 && vSeafloorAltitude < ${SEA_ICE_SHORE_HEIGHT.toFixed(1)}
     const direction = latLonToDirection(latDeg * DEG2RAD, lonDeg * DEG2RAD, new THREE.Vector3(), this.planetE2);
     const sampler = await this.fixedHeightSampler(direction, this.maxAvailableLod);
     return sampler ? sampler(direction) : null;
+  }
+
+  async fixedTerrainSample(lat, lon) {
+    const direction = latLonToDirection(lat * DEG2RAD, lon * DEG2RAD, new THREE.Vector3(), this.planetE2);
+    const sampler = await this.fixedHeightSampler(direction, this.maxAvailableLod);
+    const height = sampler?.(direction);
+    return Number.isFinite(height) ? {heightMeters: height, ...sampler.metadata, terrainExaggeration: 1} : null;
   }
 
   // The ground's height (m, as drawn: with the terrain's exaggeration) at a geodetic latitude and longitude (degrees),
@@ -2935,7 +2943,7 @@ if (seafloorView < 1.0 && vSeafloorAltitude < ${SEA_ICE_SHORE_HEIGHT.toFixed(1)}
     if (samples.length !== w * h) return null;
     const min = this.heightMinMeters, max = this.heightMaxMeters;
     const span = 2 / (1 << tile.lod), uv = {};
-    return (direction) => {
+    const sampler = (direction) => {
       directionToUVOnFace(direction, tile.face, uv);
       const u01 = (uv.u + 1) / span - tile.x, v01 = (uv.v + 1) / span - tile.y;
       if (!(u01 >= 0 && u01 <= 1 && v01 >= 0 && v01 <= 1)) return null;
@@ -2946,6 +2954,11 @@ if (seafloorView < 1.0 && vSeafloorAltitude < ${SEA_ICE_SHORE_HEIGHT.toFixed(1)}
       const bottom = samples[i + w] + (samples[i + w + 1] - samples[i + w]) * tx;
       return decodeHeightU16(top + (bottom - top) * ty, min, max);
     };
+    sampler.metadata = {source: this.tileSourceMap.get(tile.id)?.name ?? this.assets[0]?.name,
+      tileId: tile.id, lod: tile.lod, width: w, height: h, sourceBitDepth: 16,
+      pixelSpacingMeters: this.meanRadius * Math.PI / 2 / (1 << tile.lod) / (w - 1),
+      sourceResolution: 'finest-baked', verticalDatum: 'baked terrain metres'};
+    return sampler;
   }
 
   // Same as sampleTerrainHeight, for a unit direction in the planet group's local frame.

@@ -504,6 +504,14 @@ export class Planet {
    * null if nothing covering the point is loaded. See
    * CubedSpherePlanetRenderer.sampleTerrainHeight for the result fields.
    */
+  // Engineering and rendering share the same baked tile assets. Read physical
+  // heights from the finest available tile, independently of camera residency,
+  // procedural visual relief and terrain exaggeration.
+  async sampleEngineeringTerrain(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return this.lod.fixedTerrainSample(lat, lon);
+  }
+
   sampleTerrainHeight(latDeg, lonDeg) {
     return this.lod.sampleTerrainHeight(latDeg, lonDeg);
   }
