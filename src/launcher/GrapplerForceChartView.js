@@ -50,6 +50,7 @@ export class GrapplerForceChartView {
     this.overlays.configureChart(this.store.derived)
     this.controls?.refresh()
     this.refreshGui()
+    this.requestRender?.()
     if (this.source && this.sampledSource !== this.source) this.scheduleSample()
   }
 
