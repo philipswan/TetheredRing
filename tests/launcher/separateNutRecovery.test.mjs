@@ -1,3 +1,5 @@
+import {LineSuperCurve3} from '../../src/curves/LineSuperCurve3.js'
+import {massDriverRailModel} from '../../src/launcher/MassDriverRail.js'
 import {capsuleSection,capsuleContour,createForkTubeGeometry,forkPinch} from '../../src/launcher/forkTubeGeometry.js'
 import {Quaternion} from 'three'
 import test from 'node:test'
@@ -9,7 +11,7 @@ import {applyPreset} from '../../src/presets/presets.js'
 import {designRamp} from '../../src/launcher/rampMotion.js'
 import {RampSuperCurve3} from '../../src/curves/RampSuperCurve3.js'
 import {SuperCurvePath} from '../../src/curves/SuperCurvePath.js'
-import {recoveryForce, designNutRecovery, designTubeFork, upperRailOffset, forceLimitedRecoveryBraking} from '../../src/launcher/separateNutRecovery.js'
+import {recoveryForce, designNutRecovery, designTubeFork, upperRailOffset, forceLimitedRecoveryBraking,rampTunnelEnvelope,recoveryTunnelEnvelope} from '../../src/launcher/separateNutRecovery.js'
 import {nutRecoveryCosts} from '../../src/launcher/nutRecoveryCosts.js'
 import {attachForkTubeProfile} from '../../src/launcher/nutRecoveryInfrastructure.js'
 import {launchSledLayout,createLaunchSledBody} from '../../src/launcher/LaunchSledGeometry.js'
@@ -69,7 +71,7 @@ test('shared tube follows average route, doubles height at split and narrows onl
   const path=new SuperCurvePath();path.add(mainCurve);path.updateArcLengths()
   attachForkTubeProfile(path,fork)
   assert.ok(path.tubeProfileAt(mid/path.getLength()).centre.distanceTo(station.centre)<1e-8)
-  assert.equal(path.tubeProfileAt(1).radius,fork.rampRadius)
+  assert.equal(path.tubeProfileAt(1).radius,params.elevatedEvacuatedTubeInnerRadius.value)
 })
 
 test('additional excavation, shell and track costs add once and shrink ramp tunnel cost',()=>{
@@ -80,20 +82,20 @@ test('additional excavation, shell and track costs add once and shrink ramp tunn
   assert.ok(s.launcherAdditionalTrackCost.value>0)
   assert.ok(!('launcherForkChamberCost' in s))
   assert.ok(s.launcherRampTunnelSavings.value>0)
-  assert.ok(Math.abs(c.total-(s.adaptiveNutRecoveryTunnelCost.value+s.adaptiveNutRecoveryTubeCost.value+s.launcherAdditionalTrackCost.value))<0.00001)
+  assert.ok(Math.abs(c.total-(s.adaptiveNutRecoveryTunnelCost.value+s.adaptiveNutRecoveryTubeCost.value+s.launcherRecoveryTrackCost.value))<0.00001)
   assert.ok(c.rampWallVolume>0&&c.rampLinerVolume>0)
   assert.equal(nutRecoveryCosts(params,{tubeFork:null},0.1),null)
   l.queueInfrastructure={physicalTubeLength:0,curve:{getLength:()=>100000}}
   assert.equal(nutRecoveryCosts(params,l,0.1).total,c.total,'display-only entrance extension does not change engineering costs')
 })
 
-test('overhead sled mirrors the rail pocket about the vehicle centre',()=>{
-  const p=structuredClone(params), before=launchSledLayout(p)
+test('overhead sled mirrors its compact fin-clearing rail pocket',()=>{
+  const p=structuredClone(params)
   p.launcherArchitecture.value=1
   const after=launchSledLayout(p), body=createLaunchSledBody(p)
-  assert.equal(after.centreZ,2*before.vehicleZ-before.centreZ)
+  assert.equal(after.centreZ,2*after.vehicleZ-(after.top+after.bottom)/2)
   assert.equal(body.children[0].scale.z,-1)
-  assert.equal(upperRailOffset(p),2*p.launchVehicleUpwardsOffset.value-p.launchRailUpwardsOffset.value)
+  assert.ok(upperRailOffset(p)<2*p.launchVehicleUpwardsOffset.value-p.launchRailUpwardsOffset.value)
 })
 
 test('capsule keeps fixed width and true semicircles with straight joining walls',()=>{
@@ -144,4 +146,77 @@ test('equal-force braking on level track preserves the prescribed peak and impul
   assert.ok(profile.samples.every((s,i,a)=>i===0||s.t>a[i-1].t))
   assert.ok(Math.abs(profile.duration-(speed/deceleration+2*deceleration/jerk))<1e-6)
   assert.ok(Math.abs(profile.stopDistance-speed*profile.duration/2)<0.001)
+})
+
+
+test('marine location does not delay equal-force recovery braking',()=>{
+  const minimumCoastDistance=recovery.braking.stopDistance*1.5
+  const delayed=designNutRecovery(params,ramp,mu,[0,0,0],{minimumCoastDistance,marineStartDistance:ramp.detach.s+minimumCoastDistance-100})
+  assert.equal(delayed.brakingStartDistance,recovery.brakingStartDistance)
+  assert.equal(delayed.length,recovery.length)
+  assert.equal(delayed.braking.brakingAt(delayed.braking.coastTime*.9),0)
+  assert.equal(delayed.deceleration,recovery.deceleration)
+  const curve=new RampSuperCurve3(delayed.profile,start,axis)
+  const branch=designTubeFork(params,mainCurve,curve,delayed)
+  assert.ok(branch.recoveryTunnelRadius<=branch.radius)
+  assert.equal(branch.recoveryRadiusAt(branch.recoveryCouplingStart),branch.recoveryTunnelRadius)
+  assert.equal(branch.recoveryRadiusAt(branch.recoveryCouplingEnd),branch.radius)
+  const before=branch.recoveryRadiusAt(branch.recoveryCouplingStart-1)
+  assert.equal(before,branch.recoveryTunnelRadius)
+})
+
+
+test('compact circular tunnel envelopes preserve half-metre clearance around existing hardware',()=>{
+  const rampBore=rampTunnelEnvelope(params),nutBore=recoveryTunnelEnvelope(params)
+  assert.ok(rampBore.radius<params.launcherMassDriverTubeInnerRadius.value)
+  assert.ok(nutBore.radius<params.launcherMassDriverTubeInnerRadius.value)
+  assert.ok(Number.isFinite(rampBore.centre)&&Number.isFinite(nutBore.centre))
+  const clearance=params.launcherTunnelClearance.value,reach=params.launcherMassDriverScrewThreadRadius.value+params.adaptiveNutGrapplerMagnetThickness.value+params.adaptiveNutGrapplerPadLiftAwayDistance.value
+  for(const side of [-1,1])for(const dx of [-reach,reach])for(const dz of [-reach,reach]) {
+    const radius=Math.hypot(side*params.launcherMassDriverScrewSidewaysOffset.value+dx,params.launcherMassDriverScrewUpwardsOffset.value+dz-nutBore.centre)
+    const rib=nutBore.radius*params.launcherMassDriverBracketRibWidth.value/params.launcherMassDriverTubeInnerRadius.value
+    assert.ok(nutBore.radius-rib-radius>=clearance-1e-8)
+  }
+  assert.equal(fork.rampCentreOffsetAt(fork.end),0)
+  assert.equal(fork.rampCentreOffsetAt(mainCurve.getLength()),0)
+})
+
+
+test('display exaggeration extends the common Y until its displayed circular branches separate',()=>{
+  const displayed=designTubeFork(params,mainCurve,nutCurve,recovery,10)
+  assert.equal(displayed.start,fork.start)
+  assert.ok(displayed.end>fork.end)
+  assert.ok(Math.abs(displayed.at(displayed.end).separation-20*fork.radius)<1e-7)
+  assert.equal(displayed.rampRadius,fork.rampRadius)
+  assert.equal(designTubeFork(params,mainCurve,nutCurve,recovery).end,fork.end)
+})
+
+test('Hawaii preset creates an overhead rail mesh rather than the shared bottom rail', () => {
+  const p=createParameterDefinitions()
+  applyPreset('toMarsHawaii',p,{})
+  assert.equal(p.launcherArchitecture.value,1)
+  const curve=new LineSuperCurve3(new Vector3(6371000,0,0),new Vector3(6371000,100,0),new Vector3(1,0,0))
+  curve.name='launchSledBrakingCurve'
+  p.numVirtualMassDriverRails.value=1
+  for(const scale of [1,50]) {
+    p.launcherVisualRadiusScale.value=scale
+    const factory=new massDriverRailModel(p),mesh=factory.createModel(curve,0)
+    mesh.position.copy(curve.getPointAt(.5));mesh.quaternion.copy(curve.getQuaternionAt(.5));mesh.updateMatrixWorld()
+    const vertices=mesh.geometry.attributes.position
+    let min=Infinity
+    for(let i=0;i<vertices.count;i++) {
+      const vertex=new Vector3().fromBufferAttribute(vertices,i).applyMatrix4(mesh.matrixWorld)
+      min=Math.min(min,vertex.sub(curve.getPointAt(.5)).dot(curve.getNormalAt(.5)))
+    }
+    assert.ok(min>0,'every rail vertex is above the centreline in world coordinates')
+    mesh.geometry.dispose()
+  }
+})
+
+test('bracket engineering enables production tube and rail geometry', () => {
+  const p=createParameterDefinitions()
+  applyPreset('bracketEngineering',p,{})
+  assert.equal(p.showMassDriverTube.value,true)
+  assert.equal(p.showMassDriverRail.value,true)
+  assert.equal(p.showMassDriverBrackets.value,true)
 })

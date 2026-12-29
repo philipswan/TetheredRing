@@ -1,0 +1,41 @@
+/* global window, document */
+import assert from 'node:assert/strict'
+export default async function({page,screenshot}) {
+  await page.waitForFunction(()=>window.grapplerEngineering||document.querySelector('.startup-error'),{timeout:240000})
+  const result=await page.evaluate(async()=>{
+    const error=document.querySelector('.startup-error')?.textContent
+    if(error)return {error}
+    const app=window.tetheredRing.app,view=window.grapplerEngineering
+    await view.forceChart.ready
+    view.draw({force:true})
+    const C=app.launchSystem.movingObjectClass('virtualAdaptiveNuts'),model=C.activeObjects.get(0)?.model
+    const fields=view.gui.controllersRecursive().map(c=>c.property)
+    const countVisible=()=>model.grappler.pads.instanceIds.filter(id=>model.grappler.pads.instances[id].visible).length
+    const initial=countVisible()
+    const slot=view.gui.controllersRecursive().find(c=>c.property==='slotNumber')
+    const count=view.gui.controllersRecursive().find(c=>c.property==='nSlots')
+    slot.setValue(3);count.setValue(2)
+    await view.forceChart.ready;view.draw({force:true})
+    const selected=countVisible(),saved=app.getInspectionViewState()
+    const time=view.gui.controllersRecursive().find(c=>c.property==='time')
+    time.setValue(50)
+    const scrubbed=view.state.time
+    const arrows=model.children.filter(o=>o.name==='engineeringForce').length
+    return {architecture:app.d.launcherArchitecture.value,orthographic:app.camera3d.isOrthographicCamera,
+      realModel:app.scene.getObjectById(model.id)===model,realMotion:view.launch.motion===app.launchSystem.screwMotion,
+      initial,selected,scrubbed,arrows,slot:saved.state.grappler.slotNumber,nSlots:saved.state.grappler.nSlots,
+      points:view.forceChart.data.points.length,finite:view.forceChart.data.points.every(p=>[p.total,p.x,p.y,p.z].every(Number.isFinite)),
+      controlled:fields.some(f=>/controlled/i.test(f)),fields}
+  })
+  console.log(JSON.stringify(result))
+  assert.ok(!result.error,result.error)
+  assert.equal(result.architecture,1)
+  assert.ok(result.orthographic&&result.realModel&&result.realMotion)
+  assert.equal(result.initial,20);assert.equal(result.selected,8)
+  assert.equal(result.slot,3);assert.equal(result.nSlots,2)
+  assert.ok(Math.abs(result.scrubbed-50)<.001)
+  assert.ok(result.arrows>0)
+  assert.ok(result.points>500&&result.finite)
+  assert.equal(result.controlled,false)
+  await screenshot('production')
+}

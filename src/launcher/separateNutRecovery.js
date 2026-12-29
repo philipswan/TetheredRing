@@ -1,5 +1,9 @@
+import {FIN_TIP_RADIUS_FACTOR} from './launchVehicleFins.js'
+import {launchVehicleFinCrossSection} from './launchVehicleFins.js'
+import {launchSledLayout,createRailWrappingSledGeometry} from './LaunchSledGeometry.js'
+import {createAdaptiveNutBodyGeometry} from './AdaptiveNutGeometry.js'
 import {inlineNutStorageLayout} from './inlineNutStorageLayout.js'
-import { forkPinch } from './forkTubeGeometry.js'
+import { forkPinch, rampOutletRadius } from './forkTubeGeometry.js'
 import { Vector3 } from 'three'
 import { interpolateSamples } from './rampMotion.js'
 
@@ -9,7 +13,12 @@ export function recoveryTrackExtension(params,capacity=0,displayed=false) {
   return displayed?layout.displayLength:layout.length
 }
 export function upperRailOffset(params) {
-  return 2 * params.launchVehicleUpwardsOffset.value - params.launchRailUpwardsOffset.value
+  if (Number.isFinite(params.launchSledUpperRailOffset?.value)) return params.launchSledUpperRailOffset.value
+  const p=k=>params[k].value,clearance=Math.min(.025,p('launchSledHeight')/8)
+  const finRoof=p('launchVehicleUpwardsOffset')+p('launchVehicleRadius')*p('launchVehicleScaleFactor')*FIN_TIP_RADIUS_FACTOR
+  // The fin slot permits a compact overhead rail; do not retain the old
+  // lower-rail mirror offset as a minimum.
+  return finRoof+2*clearance+p('launchSledHeight')+p('launcherMassDriverRailHeight')/2
 }
 
 // Equal peak grappler force: unloaded deceleration scales by loaded/unloaded mass.
@@ -118,7 +127,7 @@ export function forceLimitedRecoveryBraking({ speed, deceleration, jerk, mu, rot
     brakingAt:t=>brake(t,duration),tTod:t=>at(t).s,tTos:t=>at(t).v}
 }
 
-export function designNutRecovery(params, ramp, mu, rotation) {
+export function designNutRecovery(params, ramp, mu, rotation, {marineStartDistance=null}={}) {
   const force = recoveryForce(params), speed = ramp.detach.v
   const jerk = params.adaptiveNutDecelerationJerk.value
   const base = speed ** 2 / (2 * force.deceleration) + speed * force.deceleration / jerk
@@ -148,42 +157,103 @@ export function designNutRecovery(params, ramp, mu, rotation) {
   const profile = { ...ramp, ...result.geometry, length,
     samples: [...ramp.samples.filter(a => a.s < ramp.detach.s), ...result.geometry.samples],
     atTime: t => ramp.atTime(Math.min(t, ramp.detach.t)) }
-  return { ...force, recoveryForce: braking.deceleration * params.launcherAdaptiveNutMass.value, ...result, profile, length, drop, turnLength }
+  return { ...force, recoveryForce: braking.deceleration * params.launcherAdaptiveNutMass.value, ...result, profile, length, drop, turnLength,marineStartDistance,brakingStartDistance:ramp.detach.s+fullBraking.tTod(fullBraking.coastTime) }
 }
 
 // Find the fork when a fixed-width capsule reaches twice nominal height.
 // Its two semicircles retain the nominal radius throughout. Both centres are
+// Fit a circular section vertically around existing geometry, with the rail
+// paths fixed. This avoids making the bore larger just because its old centre
+// was chosen for a loaded launch train rather than the remaining components.
+function circularEnvelope(points,clearance,ribFraction=0) {
+  let lo=Math.min(...points.map(p=>p[1])),hi=Math.max(...points.map(p=>p[1]))
+  const radius=centre=>Math.sqrt(points.reduce((r,[x,z])=>Math.max(r,x*x+(z-centre)**2),0))
+  for(let i=0;i<48;i++) {
+    const a=lo+(hi-lo)/3,b=hi-(hi-lo)/3
+    if(radius(a)<radius(b))hi=b;else lo=a
+  }
+  const centre=(lo+hi)/2
+  return {radius:(radius(centre)+clearance)/(1-ribFraction),centre,centredRadius:radius(0)}
+}
+
+export function recoveryTunnelEnvelope(params) {
+  const p=k=>params[k].value,clearance=params.launcherTunnelClearance?.value??.5,points=[]
+  const geometry=createAdaptiveNutBodyGeometry(params),position=geometry.attributes.position
+  const sx=p('launchSystemRightwardScaleFactor'),sz=p('launchSystemUpwardScaleFactor')
+  const unique=new Set()
+  const add=(x,z)=>{const key=x+','+z;if(!unique.has(key)){unique.add(key);points.push([x,z])}}
+  for(let i=0;i<position.count;i++)add((position.getX(i)+p('adaptiveNutSidewaysOffset'))*sx,(position.getZ(i)+p('adaptiveNutUpwardsOffset'))*sz)
+  geometry.dispose()
+  const reach=p('launcherMassDriverScrewThreadRadius')+p('adaptiveNutGrapplerMagnetThickness')+p('adaptiveNutGrapplerPadLiftAwayDistance')
+  for(const side of [-1,1])for(const dx of [-reach,reach])for(const dz of [-reach,reach])add(side*p('launcherMassDriverScrewSidewaysOffset')+dx,p('launcherMassDriverScrewUpwardsOffset')+dz)
+  return circularEnvelope(points,clearance,p('launcherMassDriverBracketRibWidth')/p('launcherMassDriverTubeInnerRadius'))
+}
+
+export function recoveryTunnelRadius(params) { return recoveryTunnelEnvelope(params).radius }
+
+export function rampTunnelEnvelope(params) {
+  const p=k=>params[k].value,layout=launchSledLayout(params),geometry=createRailWrappingSledGeometry(layout)
+  const points=[],unique=new Set(),position=geometry.attributes.position
+  const add=(x,z)=>{const key=x+','+z;if(!unique.has(key)){unique.add(key);points.push([x,z])}}
+  for(let i=0;i<position.count;i++)add((position.getX(i)+p('launchSledSidewaysOffset'))*p('launchSystemRightwardScaleFactor'),
+    (2*layout.vehicleZ-position.getZ(i)+p('launchSledUpwardsOffset'))*p('launchSystemUpwardScaleFactor'))
+  geometry.dispose()
+  const vehicleScale=p('launchVehicleScaleFactor'),radius=p('launchVehicleRadius')*vehicleScale
+  for(let i=0;i<128;i++){const a=2*Math.PI*i/128;add(p('launchVehicleSidewaysOffset')+radius*Math.cos(a),p('launchVehicleUpwardsOffset')+radius*Math.sin(a))}
+  for(const [x,z] of launchVehicleFinCrossSection(params))add(p('launchVehicleSidewaysOffset')+x*vehicleScale,p('launchVehicleUpwardsOffset')+z*vehicleScale)
+  return circularEnvelope(points,params.launcherRampTubeClearance?.value??.25,p('launcherMassDriverBracketRibWidth')/p('launcherMassDriverTubeInnerRadius'))
+}
+
 // measured at the same downrange station.
-export function designTubeFork(params, rampCurve, nutCurve) {
+export function designTubeFork(params, rampCurve, nutCurve, recovery=null, displayScale=1) {
   const radius = params.launcherMassDriverTubeInnerRadius.value
   const start = rampCurve.profile.detach.s
+  const splitRadius=radius*displayScale
   const at = s => {
     const u = s / rampCurve.getLength(), v = s / nutCurve.getLength()
     const a = rampCurve.getPointAt(u), b = nutCurve.getPointAt(v)
-    return { centre: a.clone().add(b).multiplyScalar(0.5), radius, separation: a.distanceTo(b), pinch:forkPinch(radius,a.distanceTo(b)), split: a.clone().sub(b), a, b }
+    return { centre: a.clone().add(b).multiplyScalar(0.5), radius, separation: a.distanceTo(b), pinch:forkPinch(splitRadius,a.distanceTo(b)), split: a.clone().sub(b), a, b }
   }
   let low = start, high = Math.min(rampCurve.getLength(), nutCurve.getLength())
-  if (at(high).separation < 2 * radius) throw new Error('The nut recovery route does not separate enough to form a tube fork.')
+  if (displayScale===1&&at(high).separation < 2 * splitRadius) throw new Error('The nut recovery route does not separate enough to form a tube fork.')
   for (let i = 0; i < 45; i++) {
     const mid = (low + high) / 2
-    if (at(mid).separation < 2 * radius) low = mid; else high = mid
+    if (at(mid).separation < 2 * splitRadius) low = mid; else high = mid
   }
   const end = (low + high) / 2
-  const vehicleRadius=params.launchVehicleRadius.value*params.launchVehicleScaleFactor.value
-  const sx=params.launchSystemRightwardScaleFactor.value,sz=params.launchSystemUpwardScaleFactor.value
-  const thickness=params.launchSledHeight.value,clearance=Math.min(0.025,thickness/8)
-  const halfWidth=Math.max(params.launchSledWidth.value/2,vehicleRadius*0.82,
-    params.launcherMassDriverRailWidth.value/(2*sx)+clearance+thickness)*sx
-  const railEnvelope=Math.abs(upperRailOffset(params))+params.launcherMassDriverRailHeight.value/2+(thickness+clearance)*sz
-  const minimumRadius=Math.max(Math.hypot(halfWidth+Math.abs(params.launchSledSidewaysOffset.value)*sx,railEnvelope)+0.1,
-    vehicleRadius+Math.abs(params.launchVehicleUpwardsOffset.value)+0.1)
-  const rampRadius = Math.max(radius * params.launcherRampTubeRadiusFactor.value,minimumRadius)
-  const branchRadius = Math.min(radius,rampRadius)
+  const rampEnvelope=rampTunnelEnvelope(params)
+  const rampRadius=Math.max(rampEnvelope.radius,radius*params.launcherRampTubeRadiusFactor.value)
+  const branchRadius = rampRadius
   const branchRadiusAt = s => {
     const u=Math.max(0,Math.min(1,(s-end)/(10*radius))), smooth=u*u*(3-2*u)
     return radius+(branchRadius-radius)*smooth
   }
-  return { start, end, radius, rampRadius:branchRadius, at, branchRadiusAt,
+  const eetRadius=params.elevatedEvacuatedTubeInnerRadius.value
+  const rampRadiusAt=s=>rampOutletRadius(s,rampCurve.getLength(),radius,eetRadius,branchRadiusAt(s))
+  const nutEnvelope=recoveryTunnelEnvelope(params),nutRadius=nutEnvelope.radius,couplingLength=10*radius
+  const marineStart=recovery?.marineStartDistance
+  const recoveryRadiusAt=s=>{
+    if(marineStart===null||marineStart===undefined)return radius
+    const grow=(from,to,a,b)=>{const u=Math.max(0,Math.min(1,(s-a)/(b-a)));return from+(to-from)*u*u*(3-2*u)}
+    if(s<end+couplingLength)return grow(radius,nutRadius,end,end+couplingLength)
+    if(s<marineStart)return nutRadius
+    return grow(nutRadius,radius,marineStart,marineStart+couplingLength)
+  }
+  const blend=(s,a,b)=>{const u=Math.max(0,Math.min(1,(s-a)/(b-a)));return u*u*(3-2*u)}
+  const rampCentreOffsetAt=s=>rampEnvelope.centre*blend(s,end,end+couplingLength)*(1-blend(s,rampCurve.getLength()-couplingLength,rampCurve.getLength()))
+  const rampAnchorOffsetAt=s=>params.launchVehicleUpwardsOffset.value*blend(s,end,end+couplingLength)*(1-blend(s,rampCurve.getLength()-couplingLength,rampCurve.getLength()))
+  const recoveryAnchorOffsetAt=s=>marineStart===null||marineStart===undefined?0:params.launchVehicleUpwardsOffset.value*blend(s,end,end+couplingLength)*(1-blend(s,marineStart,marineStart+couplingLength))
+  const recoveryCentreOffsetAt=s=>marineStart===null||marineStart===undefined?0:nutEnvelope.centre*blend(s,end,end+couplingLength)*(1-blend(s,marineStart,marineStart+couplingLength))
+  return { start, end, radius, eetRadius, rampRadius:branchRadius, at, branchRadiusAt,recoveryRadiusAt,rampCentreOffsetAt,recoveryCentreOffsetAt,rampAnchorOffsetAt,recoveryAnchorOffsetAt,
+    rampEnvelope,nutEnvelope,
+    recoveryTunnelRadius:nutRadius,recoveryCouplingStart:marineStart,recoveryCouplingEnd:marineStart===null||marineStart===undefined?null:marineStart+couplingLength,
     tubeAt: s => s <= start ? { centre: rampCurve.getPointAt(s / rampCurve.getLength()), radius }
-      : s < end ? at(s) : { centre: rampCurve.getPointAt(s / rampCurve.getLength()), radius:branchRadiusAt(s) } }
+      : s < end ? at(s) : { centre: rampCurve.getPointAt(s / rampCurve.getLength()).addScaledVector(rampCurve.getNormalAt(s/rampCurve.getLength()),rampCentreOffsetAt(s)), radius:rampRadiusAt(s),centreOffset:rampCentreOffsetAt(s),anchorOffset:rampAnchorOffsetAt(s) } }
+}
+
+// Full train and braking hardware, centred on the reference curve. This is
+// physical sizing only; neither the EET nor display exaggeration enters it.
+export function centredGroundTubeRadius(params) {
+  const ramp=rampTunnelEnvelope(params),nut=recoveryTunnelEnvelope(params)
+  return Math.max(ramp.centredRadius,nut.centredRadius)+(params.launcherTunnelClearance?.value??.5)+params.launcherMassDriverBracketRibWidth.value
 }

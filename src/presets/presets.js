@@ -1,3 +1,4 @@
+import {bracketEngineeringConfiguration,applyBracketEngineeringDestination} from './bracketEngineeringConfiguration.js'
 import {fixedDaylight} from '../physics/solar.js'
 import { EvidenceLedgerLinks } from './EvidenceLedgerLinks.js'
 import { SpaceportLauncher } from './SpaceportLauncher.js'
@@ -55,11 +56,12 @@ export const PRESETS = [
   { id: 'toLEOFromBocaChikaWithStarship', label: 'To LEO from Boca Chica with Starship', apply: toLEOFromBocaChikaWithStarship },
   { id: 'christmasIslandLauncher', label: 'Christmas Island launcher', apply: christmasIslandLauncher },
   { id: 'flightPaths', label: 'Flight paths', apply: flightPaths },
-  { id: 'grapplerEngineering', label: 'Grappler engineering', apply: grapplerEngineeringPresets },
+  { id: 'bracketEngineering', label: 'Bracket engineering', apply: bracketEngineering },
+  { id: 'grapplerEngineering', label: 'Grappler engineering', apply: productionGrapplerEngineering },
   { id: 'grapplerSubsystem', label: 'Grappler subsystem (isolated twin screws)', apply: grapplerEngineeringPresets },
   { id: 'EvidenceLedgerLinks', label: 'Evidence Ledger Links', apply: EvidenceLedgerLinks },
   { id: 'SpaceportLauncher', label: 'SpaceportLauncher', apply: SpaceportLauncher },
-  { id: 'toMarsHawaii', label: 'To Mars from Hawaii (planet2 terrain)', apply: toMarsHawaiiLauncherPresets },
+  { id: 'toMarsHawaii', label: 'To Mars from Hawaii (planet2 terrain)', apply: (params,scene) => {toMarsHawaiiLauncherPresets(params,scene);params.launcherArchitecture.value=1} },
   { id: 'elevatedEvacuatedTubeDeployment', label: 'Elevated evacuated tube deployment', apply: elevatedEvacuatedTubeDeployment },
   { id: 'olympusMonsLauncher', label: 'Olympus Mons launcher (Mars)', apply: olympusMonsLauncher },
   { id: 'edwardsAirforceBase', label: 'Edwards Air Force Base', apply: edwardsAirforceBasePresets },
@@ -133,6 +135,9 @@ function defaultBehaviour(guidParamWithUnits, nonGUIParams) {
 }
 
 function newZealandLauncher(guidParamWithUnits, nonGUIParams) {
+  // Existing 7,640 m/s / 200 km orbit configuration; declare its mission explicitly.
+  guidParamWithUnits.launchToPlanet.value='Low Earth Orbit'
+  guidParamWithUnits.propellantNeededForLandingOnMars.value=0
   guidParamWithUnits.launcherArchitecture.value = 1
   for (const [key, value] of Object.entries(NEW_ZEALAND_LAUNCHER_SETTINGS)) guidParamWithUnits[key].value = value
   // Keep the ring-mounted ramp exit east of Ruapehu's summit on the WGS84 terrain.
@@ -948,7 +953,7 @@ function twoStageMassDriver(guidParamWithUnits, nonGUIParams) {
     'showLauncherOceanTerminal', 'showMooringCables', 'showLaunchVehiclePlasma',
     'showLaunchVehicleExhaust', 'showViewStatus',
     'highlightRing', 'highlightRingTethers', 'highlightElevators', 'highlightMassDrivers',
-    'highlightMassDriverTethers', 'highlightLaunchVehicles',
+    'highlightMassDriverTethers', 'highlightLaunchVehicles', 'highlightLaunchSleds', 'highlightAdaptiveNuts',
   ]) guidParamWithUnits[key].value = false
 
   guidParamWithUnits['showMoon'].value = true
@@ -1890,3 +1895,32 @@ function flightPaths(guidParamWithUnits, nonGUIParams) {
 
 
 
+
+// Use the real launcher curves and bracket inventory; the engineering viewer
+// filters the actual digital-twin scene rather than building inspection models.
+function productionGrapplerEngineering(params,options) {
+  // Same physical configuration as grapplerSubsystem; inspection changes only display.
+  toMarsHawaiiLauncherPresets(params,options)
+  options.allowUndergroundCamera=true
+  params.launcherArchitecture.value=1
+  params.visualExaggerationX.value=1
+  params.launcherSlowDownPassageOfTime.value=1
+  for(const key of ['showAdaptiveNuts','animateAdaptiveNuts','showMassDriverAccelerationScrews','showMassDriverDecelerationScrews'])params[key].value=true
+}
+
+function bracketEngineering(params,options) {
+  options.allowUndergroundCamera=true
+  const configuration=bracketEngineeringConfiguration(params)
+  if(configuration.site==='newZealand')newZealandLauncher(params,options)
+  else toMarsHawaiiLauncherPresets(params,options)
+  applyBracketEngineeringDestination(params,configuration.destination)
+  params.bracketEngineeringSite.value=configuration.site
+  params.bracketEngineeringDestination.value=configuration.destination
+  for(const [key,param] of Object.entries(params))if(key.startsWith('show')&&typeof param.value==='boolean')param.value=false
+  params.launcherArchitecture.value=1
+  params.visualExaggerationX.value=1
+  params.showMassDriverBrackets.value=true
+  params.showMassDriverTube.value=true
+  params.showMassDriverRail.value=true
+  for(const key of ['showLaunchVehicles','showLaunchSleds','showAdaptiveNuts','animateLaunchVehicles','animateLaunchSleds','animateAdaptiveNuts'])if(params[key])params[key].value=true
+}

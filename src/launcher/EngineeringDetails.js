@@ -1,4 +1,11 @@
-import { nutRecoveryCosts } from './nutRecoveryCosts.js'
+import {sectionEngineeringRows} from './sectionEngineeringOutput.js'
+import {tubeConcreteInventory} from './tubeConcreteInventory.js'
+import {recoveryTrackExtension} from './separateNutRecovery.js'
+import {estimateDM20Moorings} from './dm20Moorings.js'
+import {terrainConstructionEstimate} from './terrainConstructionCosts.js'
+import {launcherRailInventory} from './railInventory.js'
+import {suspensionCableEstimate,tubeSupportCosts} from './tubeSupportCosts.js'
+import { nutRecoveryCosts, allocateNutDecelerationHardware } from './nutRecoveryCosts.js'
 import { dailyStashingCapacity, TRANSFER_SEASON_DAYS } from './stashingFacility.js'
 import { adaptiveNutEngineering } from './adaptiveNutEngineering.js'
 import { grapplerStrengthReport } from './grapplerLoadSampling.js'
@@ -9,7 +16,7 @@ import { massDriverScrewModel } from "./MassDriverScrew.js"
 import * as tram from '../utils/tram.js'
 import { myFormat } from '../utils/tram.js'
 import * as progCosts from './MarsHumanOutpostProgramCost.js'
-import { print } from '../utils/print.js'
+import { print as logEngineeringLine } from '../utils/print.js'
 
 // How far before the elevated evacuated tube's exit the exit airlock's doors are (the airlock runs from them to
 // the exit). Air rushes into the tube at the speed of sound when the launched vehicle bursts through the disk at
@@ -30,7 +37,28 @@ export function exitAirlockDistanceFromTubeExit(dParamWithUnits, planetSpec, veh
 
 export function define_genLauncherSpecs() {
 
-  return function (dParamWithUnits, specs, planetSpec) {
+  return function (dParamWithUnits, specs, planetSpec, {quiet=false,costOnly=false,diagnostics=false}={}) {
+    let tableOutput=false
+    const print=(...args)=>{if(!quiet&&(diagnostics||tableOutput))logEngineeringLine(...args)}
+
+    const mooringSummary={},concreteSummary={},constructionSummary={}
+    const recordMoorings=(region,massPerMeter)=>{
+      const route=region==='massDriver'?this.terrainProfiles?.accelerationRoute:this.terrainProfiles?.routes.find(r=>r.name===(region==='ramp'?'vehicle':'adaptive-nut'))
+      const concrete=tubeConcreteInventory(planetSpec.hasOcean?route:null,dParamWithUnits,massPerMeter,{from:region==='recovery'?(this.tubeFork?.end??0):0,
+        to:region==='ramp'?this.launcherRampLength:route?.lengthMeters??0,includeEndCap:region==='recovery'})
+      concreteSummary[region]=concrete
+      const summary=estimateDM20Moorings(this.terrainProfiles?.moorings?.[region],dParamWithUnits,()=>massPerMeter,{supportedSpans:constructionSummary[region]?.trusses??[]})
+      mooringSummary[region]=summary
+      summary.concreteCost=concrete.cost
+      const prefix='launcher'+({massDriver:'MassDriver',ramp:'Ramp',recovery:'Recovery'}[region])+'Mooring'
+      for(const [suffix,key,units] of [['Mass','mass','kg'],['BallastMass','ballastMass','kg'],['MaterialCost','cost','USD'],['Length','totalLength','m'],
+        ['NetUplift','netUplift','N'],['GrossBuoyancy','grossBuoyancy','N'],['MaxNetBuoyancyPerMeter','maxUpliftPerMeter','N/m'],
+        ['MinTrunkDiameter','minTrunkDiameter','m'],['MaxTrunkDiameter','maxTrunkDiameter','m'],['MaxTipDiameter','maxTipDiameter','m'],
+        ['AnchorCost','anchorCost','USD'],['MaxAnchorTension','maxAnchorTension','N'],['AnchorCount','anchorCount',''],['UnknownLength','unknownLength','m'],
+        ['UnusableLength','unusableLength','m'],['NonBuoyantLength','nonBuoyantLength','m']])specs[prefix+suffix]={value:summary[key],units}
+      for(const [suffix,key,units] of [['ConcreteWallVolume','volume','m3'],['ConcreteWallMass','mass','kg'],['ConcreteWallMaterialCost','cost','USD'],['ConcreteWallMaxThickness','maxThickness','m']])specs[prefix+suffix]={value:concrete[key],units}
+      return summary
+    }
 
     const ro = dParamWithUnits['launcherMassDriverScrewShaftOuterRadius'].value
     const ri = dParamWithUnits['launcherMassDriverScrewShaftInnerRadius'].value
@@ -62,21 +90,48 @@ export function define_genLauncherSpecs() {
     const launcherElevatedEvacuatedTubeLength = this.launcherElevatedEvacuatedTubeLength
     specs['launcherElevatedEvacuatedTubeLength'] = {value: launcherElevatedEvacuatedTubeLength, units: "m"}
     print("launcherElevatedEvacuatedTubeLength", myFormat(launcherElevatedEvacuatedTubeLength/1000, 2), "km")
+    const launcherRecoveryTubeLength=this.tubeFork?Math.max(0,this.launchRampCurve[0].getLength()-this.tubeFork.end)+
+      recoveryTrackExtension(dParamWithUnits,this.inlineNutStorage?.capacity??0):0
+    specs.launcherRecoveryTubeLength={value:launcherRecoveryTubeLength,units:'m'}
+    print('Recovery Tube Length',myFormat(launcherRecoveryTubeLength/1000,2),'km')
 
     const massDriverNumBrackets = this.massDriverAccelerationScrewSegments + 1
-    const rampNumBrackets = this.rampDeccelerationScrewSegments + 1
+    const nutDecelerationNumBrackets = this.nutDecelerationScrewSegments + 1
     
-    const tempBracketObject = new massDriverBracketModel(dParamWithUnits)
-    tempBracketObject.genSpecs(dParamWithUnits, specs)
-    const launcherMassDriverBracketsTotalMass = specs['massDriverBracketMass'].value * massDriverNumBrackets
+    const brackets=this.bracketInfrastructure?.layout
+    const bracketDensity=dParamWithUnits.launcherMassDriverScrewBracketDensity.value
+    const bracketPrice=dParamWithUnits.launcherMassDriverScrewBracketMaterialCost.value
+    if(brackets) {
+      const representative=[...brackets.profiles.values()].find(entry=>entry.descriptor.bearings.length)?.profile
+      const area=representative?.area??0,volume=area*brackets.thickness
+      specs.massDriverBracketArea={value:area,units:'m2'}
+      specs.massDriverBracketVolume={value:volume,units:'m3'}
+      specs.massDriverBracketMass={value:volume*bracketDensity,units:'kg'}
+      specs.massDriverBracketMaterialCost={value:volume*bracketDensity*bracketPrice,units:'USD'}
+      specs.launcherTotalBracketMass={value:brackets.totals.volume*bracketDensity,units:'kg'}
+      specs.launcherTotalBracketCost={value:brackets.totals.volume*bracketDensity*bracketPrice,units:'USD'}
+    } else {
+      const tempBracketObject = new massDriverBracketModel(dParamWithUnits)
+      tempBracketObject.genSpecs(dParamWithUnits, specs)
+    }
+    const launcherMassDriverBracketsTotalMass = brackets?brackets.regions.massDriver.volume*bracketDensity:specs['massDriverBracketMass'].value * massDriverNumBrackets
     specs['launcherMassDriverBracketsTotalMass'] = {value: launcherMassDriverBracketsTotalMass, units: "kg"}
     const launcherMassDriverBracketsCostOfMaterials = dParamWithUnits['launcherMassDriverScrewBracketMaterialCost'].value * launcherMassDriverBracketsTotalMass
     specs['launcherMassDriverBracketsCostOfMaterials'] = {value: launcherMassDriverBracketsCostOfMaterials, units: "USD"}
 
-    this.railModelObject.genSpecs(dParamWithUnits, specs)
-    const recoveryCosts = nutRecoveryCosts(dParamWithUnits, this, specs.massDriverRailCrosssectionalArea.value)
+    this.railModelObject.genSpecs(dParamWithUnits, specs,{quiet:quiet||!diagnostics})
+    const rails=launcherRailInventory(dParamWithUnits,this,specs.massDriverRailCrosssectionalArea.value)
+    const recoveryCosts = nutRecoveryCosts(dParamWithUnits, this, specs.massDriverRailCrosssectionalArea.value,rails)
+    specs.launcherTotalRailLength={value:rails.total.length,units:'m'}
+    specs.launcherTotalRailMass={value:rails.total.mass,units:'kg'}
+    specs.launcherTotalRailCost={value:rails.total.cost,units:'USD'}
+    specs.launcherEntranceRailMass={value:rails.sections.entrance.mass,units:'kg'}
+    specs.launcherHorizontalRailLength={value:rails.sections.horizontal.length,units:'m'}
+    specs.launcherHorizontalRailMass={value:rails.sections.horizontal.mass,units:'kg'}
+    specs.launcherElevatedTubeRailMass={value:rails.eet.mass,units:'kg'}
+    specs.launcherElevatedTubeRailCost={value:rails.eet.cost,units:'USD'}
     const massDriverRailMaterialDensity = dParamWithUnits['launcherMassDriverRailMaterialDensity'].value
-    const launcherMassDriverRailTotalMass = specs['massDriverRailCrosssectionalArea'].value * launcherMassDriverLength * massDriverRailMaterialDensity
+    const launcherMassDriverRailTotalMass = rails.massDriver.mass
     specs['launcherMassDriverRailTotalMass'] = {value: launcherMassDriverRailTotalMass, units: "kg"}
     const launcherMassDriverRailsCostOfMaterials = launcherMassDriverRailTotalMass * dParamWithUnits['launcherMassDriverRailMaterialCost'].value
     specs['launcherMassDriverRailsCostOfMaterials'] = {value: launcherMassDriverRailsCostOfMaterials, units: "USD"}
@@ -90,8 +145,8 @@ export function define_genLauncherSpecs() {
     specs['massDriverAccelerationScrewSegmentExactLength'] = {value: this.massDriverAccelerationScrewSegmentExactLength, units: "m"}
     print("massDriverAccelerationScrewSegmentExactLength", myFormat(this.massDriverAccelerationScrewSegmentExactLength, 2), "m")
 
-    specs['rampDeccelerationScrewSegmentExactLength'] = {value: this.rampDeccelerationScrewSegmentExactLength, units: "m"}
-    print("rampDeccelerationScrewSegmentExactLength", myFormat(this.rampDeccelerationScrewSegmentExactLength, 2), "m")
+    specs['nutDecelerationScrewSegmentExactLength'] = {value: this.nutDecelerationScrewSegmentExactLength, units: "m"}
+    print("nutDecelerationScrewSegmentExactLength", myFormat(this.nutDecelerationScrewSegmentExactLength, 2), "m")
 
     const launcherMassDriverScrewMaterialDensity = dParamWithUnits['launcherMassDriverScrewMaterialDensity'].value
     const launcherMassDriverScrewMaterialPricePerKgBuy = dParamWithUnits['launcherMassDriverScrewMaterialPricePerKgBuy'].value
@@ -144,7 +199,6 @@ export function define_genLauncherSpecs() {
     specs['launcherMassDriverTubeWallCostOfMaterials'] = {value: launcherMassDriverTubeWallCostOfMaterials, units: "USD"}
 
     const massDriverTubeLinerTotalVolume = specs['massDriverTubeLinerCrosssectionalArea'].value * launcherMassDriverLength
-      + (recoveryCosts?.rampLinerVolume ?? specs['massDriverTubeLinerCrosssectionalArea'].value * this.launcherRampLength)
     specs['massDriverTubeLinerTotalVolume'] = {value: massDriverTubeLinerTotalVolume, units: "m3"}
     const launcherMassDriverTubeMaterial1Density = dParamWithUnits['launcherMassDriverTubeMaterial1Density'].value
     const launcherMassDriverTubeLinerTotalMass = launcherMassDriverTubeMaterial1Density * massDriverTubeLinerTotalVolume
@@ -193,12 +247,19 @@ export function define_genLauncherSpecs() {
     specs['massOfDisplacedSeaWaterPerMeter'] = {value: massOfDisplacedSeaWaterPerMeter, units: "kg/m"}
     print("massOfDisplacedSeaWaterPerMeter", massOfDisplacedSeaWaterPerMeter, "kg/m")
 
+    const massDriverMoorings=recordMoorings('massDriver',launcherMassDriverTotalMass/
+      Math.max(1,this.terrainProfiles?.accelerationRoute?.lengthMeters??launcherMassDriverLength))
+    const accelerationLength=this.terrainProfiles?.accelerationRoute?.lengthMeters??launcherMassDriverLength
+    const massDriverConstruction=terrainConstructionEstimate(this.terrainProfiles?.accelerationRoute,{
+      massPerMeter:launcherMassDriverTotalMass/Math.max(1,accelerationLength),radius:dParamWithUnits.launcherMassDriverTubeInnerRadius.value,
+      tunnelRate:tram.tunnelingCostPerMeter(dParamWithUnits.launcherMassDriverTubeInnerRadius.value+1),params:dParamWithUnits,hasOcean:planetSpec.hasOcean===true,sectionName:'massDriver',ellipsoid:planetSpec.ellipsoid,terrainSampler:this.tubeModelObject.sampleTerrainHeight})
+    constructionSummary.massDriver=massDriverConstruction
     const launcherMassDriverTotalMaterialsCost = 
       launcherMassDriverTubeWallCostOfMaterials +
       launcherMassDriverTubeLinerCostOfMaterials +
       launcherMassDriverBracketsCostOfMaterials + 
       launcherMassDriverRailsCostOfMaterials +
-      launcherMassDriverScrewsCostOfMaterials 
+      launcherMassDriverScrewsCostOfMaterials + massDriverMoorings.concreteCost
 
     specs['launcherMassDriverTotalMaterialsCost'] = {value: launcherMassDriverTotalMaterialsCost, units: "USD"}
     print("launcherMassDriverTotalMaterialsCost, ", myFormat(launcherMassDriverTotalMaterialsCost/1e9, 3), "B USD")
@@ -212,14 +273,13 @@ export function define_genLauncherSpecs() {
     specs['launcherMassDriverScrewMotorsCost'] = {value: launcherMassDriverScrewMotorsCost, units: "USD"}
     print("launcherMassDriverScrewMotorsCost, ", myFormat(launcherMassDriverScrewMotorsCost/1e9, 3), "B USD")
 
-    const massDriverManufacturingFactor = 2 // Placeholder
-    const launcherMassDriverTotalCost = launcherMassDriverTotalMaterialsCost * massDriverManufacturingFactor + launcherMassDriverScrewMotorsCost
+    const launcherMassDriverTotalCost = launcherMassDriverTotalMaterialsCost + launcherMassDriverScrewMotorsCost + massDriverMoorings.cost+massDriverMoorings.anchorCost+(massDriverConstruction?.tunnelCost??0)+(massDriverConstruction?.supportCost??0)
     specs['launcherMassDriverTotalCost'] = {value: launcherMassDriverTotalCost, units: "USD"}
     print("launcherMassDriverTotalCost, ", myFormat(launcherMassDriverTotalCost/1e9, 3), "B USD")
 
     const recoverySpecKeys = ['adaptiveNutInlineStorageCapacity','adaptiveNutStowingSpeed','adaptiveNutInlineStorageLength','adaptiveNutRecoveryTunnelLength', 'adaptiveNutRecoveryTunnelCost', 'adaptiveNutRecoveryTubeCost',
-      'launcherAdditionalTrackLength', 'launcherAdditionalTrackCost', 'launcherForkTransitionTunnelCost',
-      'launcherRampTunnelSavings', 'launcherRecoveryInfrastructureCost', 'adaptiveNutRecoveryGrapplerForce',
+      'launcherAdditionalTrackLength', 'launcherAdditionalTrackCost', 'launcherAdditionalTrackMass', 'launcherRecoveryTrackLength', 'launcherRecoveryTrackMass', 'launcherRecoveryTrackCost', 'launcherForkTransitionTunnelCost',
+      'launcherRampTunnelSavings', 'launcherRecoveryInfrastructureCost', 'launcherRecoveryDecelerationHardwareMass', 'launcherRecoveryDecelerationHardwareCost', 'adaptiveNutRecoveryGrapplerForce',
       'adaptiveNutRecoveryDeceleration', 'launcherRampBranchTubeDiameter', 'launcherForkTransitionHeight', 'launcherForkTransitionWidth']
     for (const key of recoverySpecKeys) delete specs[key]
     if (recoveryCosts) Object.assign(specs, recoveryCosts.specs)
@@ -230,6 +290,9 @@ export function define_genLauncherSpecs() {
     const rampTubeWallTotalVolume = recoveryCosts?.rampWallVolume ?? specs['massDriverTubeWallCrosssectionalArea'].value * this.launcherRampLength
     specs['rampTubeWallTotalVolume'] = {value: rampTubeWallTotalVolume, units: "m3"}
     const rampTubeWallTotalMass = launcherMassDriverTubeMaterial0Density * rampTubeWallTotalVolume
+    const rampTubeLinerVolume=recoveryCosts?.rampLinerVolume??specs.massDriverTubeLinerCrosssectionalArea.value*this.launcherRampLength
+    const rampTubeLinerMass=rampTubeLinerVolume*dParamWithUnits.launcherMassDriverTubeMaterial1Density.value
+    const rampTubeLinerCost=rampTubeLinerMass*dParamWithUnits.launcherMassDriverTubeMaterial1Cost.value
     specs['rampTubeWallTotalMass'] = {value: rampTubeWallTotalMass, units: "kg"}
     const launcherRampTubeWallCostOfMaterials = rampTubeWallTotalMass * launcherMassDriverTubeMaterial0Cost
     specs['launcherRampTubeWallCostOfMaterials'] = {value: launcherRampTubeWallCostOfMaterials, units: "USD"}
@@ -237,15 +300,31 @@ export function define_genLauncherSpecs() {
 
     // Brackets
     // Todo: Borrowing the bracket cross-section from the massdriver for the ramp, but ramp should probably have its own unique design.
-    const rampBracketsTotalMass = specs['massDriverBracketMass'].value * rampNumBrackets
-    specs['rampBracketsTotalMass'] = {value: rampBracketsTotalMass, units: "kg"}
-    const launcherRampBracketsCostOfMaterials = dParamWithUnits['launcherMassDriverScrewBracketMaterialCost'].value * rampBracketsTotalMass
-    specs['launcherRampBracketsCostOfMaterials'] = {value: launcherRampBracketsCostOfMaterials, units: "USD"}
-    print("launcherRampBracketsCostOfMaterials, ", myFormat(launcherRampBracketsCostOfMaterials/1e9, 3), "B USD")
+    const nutDecelerationBracketsTotalMass = brackets?brackets.stations.reduce((mass,station)=>{
+      const entry=brackets.profiles.get(station.key)
+      return mass+((station.phase==='braking'||station.phase==='fork')&&entry.descriptor.bearings.length
+        ?entry.profile.area*brackets.thickness*bracketDensity:0)
+    },0):specs['massDriverBracketMass'].value * nutDecelerationNumBrackets
+    const rampBracketMass=(brackets?.regions.ramp.volume??0)*bracketDensity
+    const rampBracketMaterialCost=rampBracketMass*bracketPrice
+    const recoveryBracketMass=(brackets?.regions.recovery.volume??0)*bracketDensity
+    const recoveryBracketCost=recoveryBracketMass*bracketPrice
+    const eetBracketMass=(brackets?.regions.eet.volume??0)*bracketDensity
+    const eetBracketCost=eetBracketMass*bracketPrice
+    specs.launcherRampBracketMass={value:rampBracketMass,units:'kg'}
+    specs.launcherRampBracketCost={value:rampBracketMaterialCost,units:'USD'}
+    specs.launcherRecoveryBracketMass={value:recoveryBracketMass,units:'kg'}
+    specs.launcherRecoveryBracketCost={value:recoveryBracketCost,units:'USD'}
+    specs.launcherElevatedTubeBracketMass={value:eetBracketMass,units:'kg'}
+    specs.launcherElevatedTubeBracketCost={value:eetBracketCost,units:'USD'}
+    specs['nutDecelerationBracketsTotalMass'] = {value: nutDecelerationBracketsTotalMass, units: "kg"}
+    const launcherNutDecelerationBracketsCostOfMaterials = dParamWithUnits['launcherMassDriverScrewBracketMaterialCost'].value * nutDecelerationBracketsTotalMass
+    specs['launcherNutDecelerationBracketsCostOfMaterials'] = {value: launcherNutDecelerationBracketsCostOfMaterials, units: "USD"}
+    print("launcherNutDecelerationBracketsCostOfMaterials, ", myFormat(launcherNutDecelerationBracketsCostOfMaterials/1e9, 3), "B USD")
 
     // Rails
     // Todo: Borrowing the rail cross-section from the massdriver for the ramp, but ramp should probably have its own unique design.
-    const rampRailsTotalVolume = specs['massDriverRailCrosssectionalArea'].value * this.launcherRampLength
+    const rampRailsTotalVolume = specs['massDriverRailCrosssectionalArea'].value * rails.ramp.length
     specs['rampRailsTotalVolume'] = {value: rampRailsTotalVolume, units: "m3"}
     const rampRailsTotalMass = rampRailsTotalVolume * massDriverRailMaterialDensity
     specs['rampRailsTotalMass'] = {value: rampRailsTotalMass, units: "kg"}
@@ -255,24 +334,36 @@ export function define_genLauncherSpecs() {
 
     // Deceleration Screws
     // Borrowing the ramp values for screws from launcherMassDriver...
-    const launcherRampScrewMass = massDriverScrewCrosssectionalArea * this.rampDeccelerationScrewSegmentExactLength * launcherMassDriverScrewMaterialDensity
-    const launcherRampScrewMaterialCost = launcherRampScrewMass * launcherMassDriverScrewMaterialPricePerKgBuy
-    const launcherRampScrewMaterialProceedsFromRecycling = launcherRampScrewMass * launcherMassDriverScrewMaterialPricePerKgSell
+    const launcherNutDecelerationScrewMass = massDriverScrewCrosssectionalArea * this.nutDecelerationScrewSegmentExactLength * launcherMassDriverScrewMaterialDensity
+    const launcherNutDecelerationScrewMaterialCost = launcherNutDecelerationScrewMass * launcherMassDriverScrewMaterialPricePerKgBuy
+    const launcherNutDecelerationScrewMaterialProceedsFromRecycling = launcherNutDecelerationScrewMass * launcherMassDriverScrewMaterialPricePerKgSell
 
-    const launcherRampScrewsTotalMass =  this.rampDeccelerationScrewSegments * launcherMassDriverNumScrews * launcherRampScrewMass
-    specs['launcherRampScrewsTotalMass'] = {value: launcherRampScrewsTotalMass, units: "kg"}
-    print("launcherRampScrewsTotalMass", myFormat(launcherRampScrewsTotalMass/1e9, 2), "B kg")
+    const launcherNutDecelerationScrewsTotalMass =  this.nutDecelerationScrewSegments * launcherMassDriverNumScrews * launcherNutDecelerationScrewMass
+    specs['launcherNutDecelerationScrewsTotalMass'] = {value: launcherNutDecelerationScrewsTotalMass, units: "kg"}
+    print("launcherNutDecelerationScrewsTotalMass", myFormat(launcherNutDecelerationScrewsTotalMass/1e9, 2), "B kg")
 
-    const launcherRampScrewsCostOfMaterials = launcherRampScrewMaterialCost * this.rampDeccelerationScrewSegments * launcherMassDriverNumScrews
-    specs['launcherRampScrewsCostOfMaterials'] = {value: launcherRampScrewsCostOfMaterials, units: "USD"}
-    print('launcherRampScrewsCostOfMaterials', myFormat(launcherRampScrewsCostOfMaterials/1e9, 3), "B USD")
+    const launcherNutDecelerationScrewsCostOfMaterials = launcherNutDecelerationScrewMaterialCost * this.nutDecelerationScrewSegments * launcherMassDriverNumScrews
+    specs['launcherNutDecelerationScrewsCostOfMaterials'] = {value: launcherNutDecelerationScrewsCostOfMaterials, units: "USD"}
+    print('launcherNutDecelerationScrewsCostOfMaterials', myFormat(launcherNutDecelerationScrewsCostOfMaterials/1e9, 3), "B USD")
 
-    const launcherRampScrewsProceedsFromRecycling = launcherRampScrewMaterialProceedsFromRecycling * this.rampDeccelerationScrewSegments * 2
-    specs['launcherRampScrewsProceedsFromRecycling'] = {value: launcherRampScrewsProceedsFromRecycling, units: "USD"}
-    print('launcherRampScrewsProceedsFromRecycling', myFormat(launcherRampScrewsProceedsFromRecycling/1e9, 3), "B USD")
+    const launcherNutDecelerationScrewsProceedsFromRecycling = launcherNutDecelerationScrewMaterialProceedsFromRecycling * this.nutDecelerationScrewSegments * 2
+    specs['launcherNutDecelerationScrewsProceedsFromRecycling'] = {value: launcherNutDecelerationScrewsProceedsFromRecycling, units: "USD"}
+    print('launcherNutDecelerationScrewsProceedsFromRecycling', myFormat(launcherNutDecelerationScrewsProceedsFromRecycling/1e9, 3), "B USD")
 
-    // Ramp mass
-    const totalRampMass = rampBracketsTotalMass + rampRailsTotalMass + rampTubeWallTotalMass + launcherRampScrewsTotalMass
+    const decelerationHardware=allocateNutDecelerationHardware({separateRecovery:!!recoveryCosts,
+      bracketMass:brackets?0:nutDecelerationBracketsTotalMass,screwMass:launcherNutDecelerationScrewsTotalMass,
+      bracketMaterialCost:brackets?0:launcherNutDecelerationBracketsCostOfMaterials,
+      screwMaterialCost:launcherNutDecelerationScrewsCostOfMaterials})
+    if(recoveryCosts) {
+      recoveryCosts.total+=decelerationHardware.recoveryCost+recoveryBracketCost
+      specs.launcherRecoveryInfrastructureCost.value=recoveryCosts.total
+      specs.launcherRecoveryDecelerationHardwareMass={value:decelerationHardware.recoveryMass+recoveryBracketMass,units:'kg'}
+      specs.launcherRecoveryDecelerationHardwareCost={value:decelerationHardware.recoveryCost+recoveryBracketCost,units:'USD'}
+    }
+
+    // Only hardware physically allocated to the ramp contributes to ramp mass and cost.
+    const totalRampMass = decelerationHardware.rampMass + rampBracketMass + rampRailsTotalMass + rampTubeWallTotalMass + rampTubeLinerMass
+    specs.launcherRampTotalMass={value:totalRampMass,units:'kg'}
 
     const rampMassPerMeter = totalRampMass / this.launcherRampLength
     specs['rampMassPerMeter'] = {value: rampMassPerMeter, units: "kg/m"}
@@ -281,21 +372,75 @@ export function define_genLauncherSpecs() {
     // Tunneling costs
     const tunnelRadius = dParamWithUnits['launcherMassDriverTubeInnerRadius'].value + 1.0
     const tunnelingCostPerMeter = tram.tunnelingCostPerMeter(tunnelRadius)
-    const launcherRampTunnelingCost = recoveryCosts?.rampTunnelCost ?? tunnelingCostPerMeter * this.launcherRampLength
+    const rampTerrainProfile=this.terrainProfiles?.routes.find(route=>route.name==='vehicle')
+    const nutTerrainProfile=this.terrainProfiles?.routes.find(route=>route.name==='adaptive-nut')
+    const fork=this.tubeFork
+    const rampTunnelRate=(distance,radius)=>tram.tunnelingCostPerMeter(radius+1)
+    const rampConstruction=terrainConstructionEstimate(rampTerrainProfile,{to:this.launcherRampLength,
+      massPerMeter:totalRampMass/this.launcherRampLength,radius:fork?.rampRadius??dParamWithUnits.launcherMassDriverTubeInnerRadius.value,
+      rampMotion:this.launchRampCurve[1].profile,tunnelRate:rampTunnelRate,params:dParamWithUnits,hasOcean:planetSpec.hasOcean===true,sectionName:'ramp',ellipsoid:planetSpec.ellipsoid,terrainSampler:this.tubeModelObject.sampleTerrainHeight})
+    const launcherRampTunnelingCost=rampConstruction?.tunnelCost??0
+    constructionSummary.ramp=rampConstruction
+    const rampMoorings=recordMoorings('ramp',totalRampMass/this.launcherRampLength)
+    const rampSupportCost=(rampConstruction?.supportCost??0)+rampMoorings.cost+rampMoorings.anchorCost
+    const writeTerrainSpecs=(prefix,construction,length)=>{
+      for(const [suffix,key,units] of [['UndergroundLength','tunnelLength','m'],['AboveGroundLength','supportedLength','m'],
+        ['UnderwaterSupportedLength','underwaterLength','m'],['TerrainUnknownLength','unknownLength','m'],
+        ['TubeSupportCost','supportCost','USD'],['TubeSupportMass','supportMass','kg']])
+        specs[prefix+suffix]={value:construction?.[key]??(key==='unknownLength'?length:0),units}
+    }
+    writeTerrainSpecs('launcherRamp',rampConstruction,this.launcherRampLength)
+    if(!recoveryCosts)writeTerrainSpecs('launcherRecovery',null,0)
+    if(recoveryCosts) {
+      const length=recoveryCosts.specs.adaptiveNutRecoveryTunnelLength.value
+      const shellMass=(recoveryCosts.recoveryWallVolume??length*specs.massDriverTubeWallCrosssectionalArea.value)*launcherMassDriverTubeMaterial0Density+
+        (recoveryCosts.recoveryLinerVolume??length*specs.massDriverTubeLinerCrosssectionalArea.value)*dParamWithUnits.launcherMassDriverTubeMaterial1Density.value
+      const recoveryMassPerMeter=(shellMass+rails.recovery.mass+decelerationHardware.recoveryMass+recoveryBracketMass)/length
+      const recoveryMoorings=recordMoorings('recovery',recoveryMassPerMeter)
+      const construction=terrainConstructionEstimate(nutTerrainProfile,{from:fork.end,
+        massPerMeter:recoveryMassPerMeter,
+        radius:fork.radius,tunnelRate:(distance,radius)=>tram.tunnelingCostPerMeter(radius+1),params:dParamWithUnits,hasOcean:planetSpec.hasOcean===true,sectionName:'recovery',ellipsoid:planetSpec.ellipsoid,terrainSampler:this.tubeModelObject.sampleTerrainHeight})
+      constructionSummary.recovery=construction
+      writeTerrainSpecs('launcherRecovery',construction,length)
+      if(construction) {
+        const oldTunnelCost=specs.adaptiveNutRecoveryTunnelCost.value
+        const tunnelCost=construction.tunnelCost
+        recoveryCosts.total+=tunnelCost-oldTunnelCost+construction.supportCost+recoveryMoorings.cost+recoveryMoorings.anchorCost+recoveryMoorings.concreteCost
+        specs.adaptiveNutRecoveryTubeCost.value+=recoveryMoorings.concreteCost
+        specs.adaptiveNutRecoveryTunnelCost.value=tunnelCost
+        specs.adaptiveNutRecoveryTunnelLength.value=construction.tunnelLength
+        specs.launcherRecoveryInfrastructureCost.value=recoveryCosts.total
+      }
+    }
+    if(!recoveryCosts)recordMoorings('recovery',0)
+    this.constructionEngineering=constructionSummary
+    this.concreteEngineering=concreteSummary
+    this.engineeringSectionRows=sectionEngineeringRows({construction:constructionSummary,moorings:mooringSummary,concrete:concreteSummary})
+    this.mooringEngineering=mooringSummary
+    const allMoorings=Object.values(mooringSummary)
+    specs.launcherMooringMaterialMass={value:allMoorings.reduce((n,m)=>n+m.mass,0),units:'kg'}
+    specs.launcherMooringMaterialCost={value:allMoorings.reduce((n,m)=>n+m.cost,0),units:'USD'}
+    specs.launcherMooringAnchorCount={value:allMoorings.reduce((n,m)=>n+m.anchorCount,0),units:''}
+    specs.launcherMooringAnchorCost={value:allMoorings.reduce((n,m)=>n+m.anchorCost,0),units:'USD'}
+    specs.launcherMooringDM20Price={value:mooringSummary.massDriver.price,units:'USD/kg'}
+    specs.launcherMooringBallastMass={value:Object.values(concreteSummary).reduce((n,m)=>n+m.mass,0),units:'kg'}
+    specs.launcherMooringBallastCost={value:Object.values(concreteSummary).reduce((n,m)=>n+m.cost,0),units:'USD'}
+    specs.launcherSubmergedTubeConcreteVolume={value:Object.values(concreteSummary).reduce((n,m)=>n+m.volume,0),units:'m3'}
+    specs.launcherSubmergedTubeConcreteMass={value:Object.values(concreteSummary).reduce((n,m)=>n+m.concreteMass,0),units:'kg'}
+    specs.launcherSubmergedTubeReinforcementMass={value:Object.values(concreteSummary).reduce((n,m)=>n+m.steelMass,0),units:'kg'}
+    specs.launcherMooringEngineeringFactor={value:dParamWithUnits.launcherMooringEngineeringFactor.value,units:''}
     specs['launcherRampTunnelingCost'] = {value: launcherRampTunnelingCost, units: "USD"}
     print("launcherRampTunnelingCost, ", myFormat(launcherRampTunnelingCost/1e9, 3), "B USD")
 
     // ToDo: Tunnelling isn't really a "materials cost"...
     const launcherRampTotalMaterialsCost = 
-      launcherRampTubeWallCostOfMaterials +
-      launcherRampBracketsCostOfMaterials +
-      launcherRampRailsCostOfMaterials +
-      launcherRampScrewsCostOfMaterials
+      launcherRampTubeWallCostOfMaterials + rampTubeLinerCost +
+      decelerationHardware.rampMaterialCost + rampBracketMaterialCost +
+      launcherRampRailsCostOfMaterials + (mooringSummary.ramp?.concreteCost??0)
     specs['launcherRampTotalMaterialsCost'] = {value: launcherRampTotalMaterialsCost, units: "USD"}
     print("launcherRampTotalMaterialsCost, ", myFormat(launcherRampTotalMaterialsCost/1e9, 2), "B USD/m")
       
-    const rampManufacturingCostFactor = 2 // Placeholder
-    const launcherRampTotalCost = launcherRampTotalMaterialsCost*rampManufacturingCostFactor + launcherRampTunnelingCost
+    const launcherRampTotalCost = launcherRampTotalMaterialsCost + launcherRampTunnelingCost + rampSupportCost
     specs['launcherRampTotalCost'] = {value: launcherRampTotalCost, units: "USD"}
     print("launcherRampTotalCost, ", myFormat(launcherRampTotalCost/1e9, 3), "B USD")
 
@@ -312,16 +457,13 @@ export function define_genLauncherSpecs() {
     specs['launchSledBrakingForce'] = {value: launchSledBrakingForce, units: "N"}
     print("launchSledBrakingForce, ", myFormat(launchSledBrakingForce/1e6, 3), "MN")
 
-    const launchSledBrakingGuidewayEngineeringFactor = 1.5
-    const launchSledBrakingGuidewayTensileStrength = 500e6 // Pa - Assume Aluminum 7075-T6
-    const launchSledBrakingGuidewayCrosssectionalArea = launchSledBrakingForce * launchSledBrakingGuidewayEngineeringFactor / launchSledBrakingGuidewayTensileStrength
+    const launchSledBrakingGuidewayCrosssectionalArea = rails.eet.area
 
     const launchSledBrakingGuidewayDiameter = Math.sqrt(4 * launchSledBrakingGuidewayCrosssectionalArea / Math.PI)
     specs['launchSledBrakingGuidewayDiameter'] = {value: launchSledBrakingGuidewayDiameter, units: "m"}
     print("launchSledBrakingGuidewayDiameter, ", myFormat(launchSledBrakingGuidewayDiameter*100, 2), "cm")
 
-    const launchSledBrakingGuidewayMaterialDensity = 2810 // kg/m3 - Assume Aluminum 7075-T6
-    const launchSledBrakingGuidewayMassPerMeter = launchSledBrakingGuidewayCrosssectionalArea * launchSledBrakingGuidewayMaterialDensity
+    const launchSledBrakingGuidewayMassPerMeter = rails.eet.massPerMeter
     specs['launchSledBrakingGuidewayMassPerMeter'] = {value: launchSledBrakingGuidewayMassPerMeter, units: "kg/m"}
     print("launchSledBrakingGuidewayMassPerMeter, ", myFormat(launchSledBrakingGuidewayMassPerMeter, 2), "kg/m")
 
@@ -344,14 +486,13 @@ export function define_genLauncherSpecs() {
     print("launcherElevatedEvacuatedTubeTubeCostPerMeter, ", myFormat(launcherElevatedEvacuatedTubeTubeCostPerMeter), "USD/m")
 
     const launcherElevatedEvacuatedTubeTubeCost = launcherElevatedEvacuatedTubeTubeCostPerMeter * launcherElevatedEvacuatedTubeLength
-      * (this.tubeFork ? this.tubeFork.rampRadius / this.tubeFork.radius : 1)
     specs['launcherElevatedEvacuatedTubeTubeCost'] = {value: launcherElevatedEvacuatedTubeTubeCost, units: "USD"}
     print("launcherElevatedEvacuatedTubeTubeCost, ", myFormat(launcherElevatedEvacuatedTubeTubeCost/1e9, 3), "B USD")
 
-    const id = this.tubeFork?.rampRadius ?? dParamWithUnits['elevatedEvacuatedTubeInnerRadius'].value
+    const id = dParamWithUnits['elevatedEvacuatedTubeInnerRadius'].value
     const od = id + dParamWithUnits['elevatedEvacuatedTubeThickness'].value
     const elevatedEvacuatedTubeCrosssectionalArea = Math.PI * (od**2 - id**2)
-    const launcherElevatedEvacuatedTubeTubeMass = launcherElevatedEvacuatedTubeLength * elevatedEvacuatedTubeCrosssectionalArea * dParamWithUnits['launcherMassDriverTubeMaterial1Density'].value
+    const launcherElevatedEvacuatedTubeTubeMass = launcherElevatedEvacuatedTubeLength * elevatedEvacuatedTubeCrosssectionalArea * rails.eet.density // aeronautical aluminum shell, not the launch tunnel material
     specs['launcherElevatedEvacuatedTubeTubeMass'] = {value: launcherElevatedEvacuatedTubeTubeMass, units: "kg"}
     print("launcherElevatedEvacuatedTubeTubeMass, ", myFormat(launcherElevatedEvacuatedTubeTubeMass), "kg")
 
@@ -373,11 +514,25 @@ export function define_genLauncherSpecs() {
     const aeronauticLiftCapitalCostPerKgOfPayload = XAGV40VehicleCost / XAGV40PayloadMass
     specs['aeronauticLiftCapitalCostPerKgOfPayload'] = {value: aeronauticLiftCapitalCostPerKgOfPayload, units: "USD/kg"}
     print("aeronauticLiftCapitalCostPerKgOfPayload, ", myFormat(aeronauticLiftCapitalCostPerKgOfPayload), "USD/kg")
-    const launcherAeronauticLiftTotalCapitalCost = aeronauticLiftCapitalCostPerKgOfPayload * launcherElevatedEvacuatedTubeTubeMass
+    const suspension=this.tubeSuspensionEngineering
+    const cableGeometry=suspension?(suspension.estimate??=suspensionCableEstimate(suspension)):null
+    // Geometry can be cached; material density and price follow their current controls.
+    const cableMass=(cableGeometry?.volume??0)*dParamWithUnits.tetherFiberDensityCarbonFiber.value
+    const cables=cableGeometry?{...cableGeometry,mass:cableMass,cost:cableMass*dParamWithUnits.tetherFiberCostCarbonFiber.value}:null
+    const elevatedTubeSupportedMass=launcherElevatedEvacuatedTubeTubeMass+rails.eet.mass+eetBracketMass
+    const support=tubeSupportCosts({tubeMass:elevatedTubeSupportedMass,
+      baselineFanMass:elevatedTubeSupportedMass*XAGV40DryMass/XAGV40PayloadMass,
+      baselineFanCapitalCost:aeronauticLiftCapitalCostPerKgOfPayload*elevatedTubeSupportedMass,cables})
+    specs.launcherElevatedEvacuatedTubeRingSupportedFraction={value:cables?.supportedFraction??0,units:''}
+    specs.launcherSuspensionCableLength={value:cables?.length??0,units:'m'}
+    specs.launcherSuspensionCableMass={value:cables?.mass??0,units:'kg'}
+    specs.launcherSuspensionCableCost={value:support.cableCost,units:'USD'}
+    specs.launcherLiftFanMass={value:support.fanMass,units:'kg'}
+    const launcherAeronauticLiftTotalCapitalCost = support.fanCapitalCost
     specs['launcherAeronauticLiftTotalCapitalCost'] = {value: launcherAeronauticLiftTotalCapitalCost, units: "USD"}
     print("launcherAeronauticLiftTotalCapitalCost, ", myFormat(launcherAeronauticLiftTotalCapitalCost/1e9, 3), "B USD")
 
-    const elevatedEvacuatedTubeTotalMass = launcherElevatedEvacuatedTubeTubeMass * XAGV40MaxTakeoffMass / (XAGV40MaxTakeoffMass - XAGV40DryMass)
+    const elevatedEvacuatedTubeTotalMass = support.totalMass
     specs['elevatedEvacuatedTubeTotalMass'] = {value: elevatedEvacuatedTubeTotalMass, units: "kg"}
     print("elevatedEvacuatedTubeTotalMass, ", myFormat(elevatedEvacuatedTubeTotalMass/1e6, 2), "M kg")
 
@@ -385,11 +540,22 @@ export function define_genLauncherSpecs() {
     specs['elevatedEvacuatedTubeTotalMassPerMeter'] = {value: elevatedEvacuatedTubeTotalMassPerMeter, units: "kg/m"}
     print("elevatedEvacuatedTubeTotalMassPerMeter, ", myFormat(elevatedEvacuatedTubeTotalMassPerMeter), "kg/m")
 
-    const launcherElevatedEvacuatedTubeTotalCost = launcherElevatedEvacuatedTubeTubeCost + launcherAeronauticLiftTotalCapitalCost
+    const launcherElevatedEvacuatedTubeTotalCost = launcherElevatedEvacuatedTubeTubeCost + launcherAeronauticLiftTotalCapitalCost + support.cableCost + rails.eet.cost + eetBracketCost
     specs['launcherElevatedEvacuatedTubeTotalCost'] = {value: launcherElevatedEvacuatedTubeTotalCost, units: "USD"}
-    console.log("launcherElevatedEvacuatedTubeTotalCost, ", myFormat(launcherElevatedEvacuatedTubeTotalCost/1e9, 3), "B USD")
+    print("launcherElevatedEvacuatedTubeTotalCost, ", myFormat(launcherElevatedEvacuatedTubeTotalCost/1e9, 3), "B USD")
 
     // Total Launcher Capital Cost
+    const recoveryLength=this.terrainProfiles?.routes.find(r=>r.name==='adaptive-nut')?.lengthMeters??1
+    this.tubeCostModel={nominalRadius:dParamWithUnits.launcherMassDriverTubeInnerRadius.value,
+      forkEnd:this.tubeFork?.end??Infinity,rampRadius:this.tubeFork?.rampRadius??dParamWithUnits.launcherMassDriverTubeInnerRadius.value,
+      hasOcean:planetSpec.hasOcean===true,eet:launcherElevatedEvacuatedTubeTotalCost/launcherElevatedEvacuatedTubeLength,
+      massDriver:{hardware:(launcherMassDriverBracketsCostOfMaterials+launcherMassDriverRailsCostOfMaterials+launcherMassDriverScrewsCostOfMaterials+launcherMassDriverScrewMotorsCost)/launcherMassDriverLength,
+        installedMass:this.tubeWallMassPerMeter.massDriver},
+      ramp:{hardware:(rampBracketMaterialCost+launcherRampRailsCostOfMaterials+decelerationHardware.rampMaterialCost)/this.launcherRampLength,installedMass:totalRampMass/this.launcherRampLength},
+      recovery:recoveryCosts?{hardware:(rails.recovery.cost+decelerationHardware.recoveryCost+recoveryBracketCost)/Math.max(1,recoveryLength-(this.tubeFork?.end??0)),
+        installedMass:this.tubeWallMassPerMeter.recovery,endCap:concreteSummary.recovery.endCapCost/Math.max(1,recoveryLength-(this.tubeFork?.end??0))}:null,
+      construction:constructionSummary,moorings:mooringSummary}
+    if(costOnly)return
     const launcherTotalCapitalCost = launcherMassDriverTotalCost + launcherRampTotalCost + launcherElevatedEvacuatedTubeTotalCost + (recoveryCosts?.total ?? 0)
     specs['launcherTotalCapitalCost'] = {value: launcherTotalCapitalCost, units: "USD"}
     print("launcherTotalCapitalCost, ", myFormat(launcherTotalCapitalCost/1e9, 3), "B USD")
@@ -410,7 +576,7 @@ export function define_genLauncherSpecs() {
     // Total proceeds from recycling
     const launcherTotalProceedsFromRecycling =
       launcherMassDriverScrewsProceedsFromRecycling + 
-      launcherRampScrewsProceedsFromRecycling
+      launcherNutDecelerationScrewsProceedsFromRecycling
     specs['launcherTotalProceedsFromRecycling'] = {value: launcherTotalProceedsFromRecycling, units: "USD"}
     print("launcherTotalProceedsFromRecycling, ", myFormat(launcherTotalProceedsFromRecycling/1e9, 3), "B USD")
 
@@ -474,8 +640,8 @@ export function define_genLauncherSpecs() {
     const wholesaleCostOfElectricity = dParamWithUnits['wholesaleCostOfElectricity'].value
     print("wholesaleCostOfElectricity, ", myFormat(wholesaleCostOfElectricity, 6), "USD/J")
 
-    const costOfGeneratingLiftAeronautically = 7e-7 // USD/N/s  From below Eq.42 in "The Techno-Economic Viability of Actively Supported Structures for Terrestrial Transit and Space Launch"
-    const forceOfGravityOnTube = launcherElevatedEvacuatedTubeTubeMass * 9.81
+    const costOfGeneratingLiftAeronautically = 7e-7 * support.powerFactor // USD/N/s  From below Eq.42 in "The Techno-Economic Viability of Actively Supported Structures for Terrestrial Transit and Space Launch"
+    const forceOfGravityOnTube = elevatedTubeSupportedMass * 9.81
     const liftForceRequired = forceOfGravityOnTube
     const costOfAeronauticLiftPerSeason = liftForceRequired * marsTransferSeasonDuration * costOfGeneratingLiftAeronautically
     specs['costOfAeronauticLiftPerSeason'] = {value: costOfAeronauticLiftPerSeason, units: "USD"}
@@ -615,7 +781,7 @@ export function define_genLauncherSpecs() {
     print("launchTrainMass, ", myFormat(launchTrainMass), "kg")
     const regenerativelyDeceleratedMass = mAdaptiveNut
     const massDriverExitSpeed = dParamWithUnits['launcherMassDriverExitVelocity'].value
-    console.log("##### launcherMassDriverExitVelocity", massDriverExitSpeed)
+    print("##### launcherMassDriverExitVelocity", massDriverExitSpeed)
     const launcherAccelerationEfficiency = dParamWithUnits['launcherAccelerationEfficiency'].value
     const launcherDecelerationEfficiency = dParamWithUnits['launcherDecelerationEfficiency'].value // Assume regenerative breaking is as efficient as accelerating
 
@@ -719,7 +885,7 @@ export function define_genLauncherSpecs() {
     // Total Captital Costs
     const totalCapitalCosts = launcherTotalCapitalCost + launcherVacuumPumpsCapitalCost
     specs['totalCapitalCosts'] = {value: totalCapitalCosts, units: "USD"}
-    print("*** totalCapitalCosts, ", (totalCapitalCosts/1e9).toLocaleString('en-US', {maximumFractionDigits:2}), "B USD")
+    print("Total Capital Costs: ", (totalCapitalCosts/1e9).toLocaleString('en-US', {maximumFractionDigits:2}), "B USD")
     
     // Seasonal Operating Costs
     const seasonalOperatingCosts = energyCostDuringLaunchSeason + launchVehicleCost * numLaunchesPerMarsTransferSeason
@@ -1103,7 +1269,7 @@ export function define_genLauncherSpecs() {
     const densityOfWater = 1000 // kg/m^3
     const equivalentShellOfWaterThickness = Math.cbrt(fleetMass/densityOfWater*3/4/Math.PI + shellInnerRadius**3) - shellInnerRadius // fleetMass = rho 4/3 Pi (r1^3 - r0^3)
     specs['equivalentShellOfWaterThickness'] = {value: equivalentShellOfWaterThickness, units: "m"}
-    console.log("equivalentShellOfWaterThickness, ", myFormat(equivalentShellOfWaterThickness, 2), "m")
+    print("equivalentShellOfWaterThickness, ", myFormat(equivalentShellOfWaterThickness, 2), "m")
 
     const launchFromPlanet = dParamWithUnits['launchFromPlanet'].value
     const launchToPlanet = dParamWithUnits['launchToPlanet'].value
@@ -1132,7 +1298,7 @@ export function define_genLauncherSpecs() {
     print("The cost of aeronautic lift per window is", myFormat(costOfAeronauticLiftPerSeason/1e9, 2), "B USD.")
     print("The cost of the launch vehicle is", myFormat(launchVehicleCost/1e6, 2), "M USD.")
     print("The total cost of all launch vehicles is", myFormat(totalLaunchVehicleCosts/1e9, 2), "B USD.")
-    print("The total capital cost of the launch system is", myFormat(totalCapitalCosts/1e9, 2), "B USD.")
+    print("The total capital cost is", myFormat(totalCapitalCosts/1e9, 2), "B USD.")
     print("The operating costs over ~20 years of operation are", myFormat(totalOperatingCosts/1e9, 2), "B USD.")
     print("The cost per kg landed on Mars is", myFormat(costPerKgOfPayloadLandedOnMars), "USD.")
 
@@ -1147,9 +1313,26 @@ export function define_genLauncherSpecs() {
       "launcherMassDriverLength",
       "launcherRampLength",
       "launcherElevatedEvacuatedTubeLength",
+      "launcherRecoveryTubeLength",
 
       "launcherMassDriverBracketsCostOfMaterials",
       "launcherMassDriverRailsCostOfMaterials",
+      "launcherTotalBracketMass",
+      "launcherTotalBracketCost",
+      "launcherRampBracketMass",
+      "launcherRampBracketCost",
+      "launcherRecoveryBracketMass",
+      "launcherRecoveryBracketCost",
+      "launcherElevatedTubeBracketMass",
+      "launcherElevatedTubeBracketCost",
+      "launcherEntranceRailMass",
+      "launcherHorizontalRailLength",
+      "launcherHorizontalRailMass",
+      "launcherTotalRailLength",
+      "launcherTotalRailMass",
+      "launcherTotalRailCost",
+      "launcherElevatedTubeRailMass",
+      "launcherElevatedTubeRailCost",
       "launcherMassDriverScrewsCostOfMaterials",
       "launcherMassDriverTubeWallCostOfMaterials",
       "launcherMassDriverTubeLinerCostOfMaterials",
@@ -1160,15 +1343,33 @@ export function define_genLauncherSpecs() {
       "launcherMassDriverTotalCostPerMeter",
       
       "launcherRampTubeWallCostOfMaterials",
-      "launcherRampBracketsCostOfMaterials",
+      "launcherNutDecelerationBracketsCostOfMaterials",
       "launcherRampRailsCostOfMaterials",
       "launcherRampTunnelingCost",
+
+
+
+
+
+
+
+
+
+
+
+
+
       "launcherRampTotalMaterialsCost",
       "launcherRampTotalCost",
       "launcherRampTotalCostPerMeter",
 
       "launcherElevatedEvacuatedTubeTubeMass",
       "launcherElevatedEvacuatedTubeBuoyancyPerMeter",
+      "launcherElevatedEvacuatedTubeRingSupportedFraction",
+      "launcherLiftFanMass",
+      "launcherSuspensionCableLength",
+      "launcherSuspensionCableMass",
+      "launcherSuspensionCableCost",
       "launcherAeronauticLiftTotalCapitalCost",
       "aeronauticLiftCapitalCostPerKgOfPayload",
       "launcherElevatedEvacuatedTubeTubeCost",
@@ -1178,6 +1379,53 @@ export function define_genLauncherSpecs() {
 
       "launcherVacuumPumpsCapitalCost",
       "energyCostOfInitiallyPullingVacuumInsideTubes",
+      "launcherMooringBallastMass",
+      "launcherMooringBallastCost",
+      "launcherSubmergedTubeConcreteVolume",
+      "launcherSubmergedTubeConcreteMass",
+      "launcherSubmergedTubeReinforcementMass",
+      "launcherMooringMaterialMass",
+      "launcherMooringMaterialCost",
+      "launcherMassDriverMooringAnchorCost",
+      "launcherRampMooringAnchorCost",
+      "launcherRecoveryMooringAnchorCost",
+      "launcherMooringAnchorCost",
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
       "launcherTotalCapitalCost",
 
       "interiorVolumeOfEvacuatedTubes",
@@ -1201,10 +1449,32 @@ export function define_genLauncherSpecs() {
       adaptiveNutRecoveryTunnelLength: 'Adaptive Nut Recovery Tunnel Length',
       adaptiveNutRecoveryTunnelCost: 'Adaptive Nut Recovery Tunnel Cost',
       adaptiveNutRecoveryTubeCost: 'Adaptive Nut Recovery Tube Cost',
-      launcherAdditionalTrackLength: 'Additional Lower Rail Length',
-      launcherAdditionalTrackCost: 'Additional Lower Rail Cost',
-      launcherForkTransitionTunnelCost: 'Y-junction Tunnel Estimate (1.5x Standard Rate, Included in Ramp)',
+      launcherTotalBracketMass: 'All Brackets Total Mass',
+      launcherTotalBracketCost: 'All Brackets Raw Material Cost',
+      launcherRampBracketMass: 'Ramp and Y-Junction Brackets Mass',
+      launcherRampBracketCost: 'Ramp and Y-Junction Brackets Cost',
+      launcherRecoveryBracketMass: 'Nut Recovery Brackets Mass',
+      launcherRecoveryBracketCost: 'Nut Recovery Brackets Cost',
+      launcherElevatedTubeBracketMass: 'Elevated Tube Brackets Mass',
+      launcherElevatedTubeBracketCost: 'Elevated Tube Brackets Cost',
+      launcherEntranceRailMass: 'Entrance Rails Mass',
+      launcherHorizontalRailLength: 'Horizontal Acceleration Rails Length',
+      launcherHorizontalRailMass: 'Horizontal Acceleration Rails Mass',
+      launcherTotalRailLength: 'All Rails Total Length',
+      launcherTotalRailMass: 'All Rails Total Mass',
+      launcherTotalRailCost: 'All Rails Raw Material Cost',
+      launcherElevatedTubeRailMass: 'EET Eddy-Current Braking Guideway Mass',
+      launcherElevatedTubeRailCost: 'EET Eddy-Current Braking Guideway Cost',
+      launcherAdditionalTrackMass: 'Lower Rail Total Mass',
+      launcherRecoveryTrackLength: 'Nut Recovery Rail Length',
+      launcherRecoveryTrackMass: 'Nut Recovery Rail Mass',
+      launcherRecoveryTrackCost: 'Nut Recovery Rail Cost',
+      launcherAdditionalTrackLength: 'Lower Rail Total Length',
+      launcherAdditionalTrackCost: 'Lower Rail Total Cost',
+      launcherForkTransitionTunnelCost: 'Shared Fork Tunnelling Cost',
       launcherRampTunnelSavings: 'Smaller Ramp Branch Tunneling Savings',
+      launcherRecoveryDecelerationHardwareMass: 'Recovery Deceleration Screws and Brackets Mass',
+      launcherRecoveryDecelerationHardwareCost: 'Recovery Deceleration Screws and Brackets Cost',
       launcherRecoveryInfrastructureCost: 'Additional Recovery Infrastructure Total',
       adaptiveNutRecoveryGrapplerForce: 'Nut Recovery Grappler Force',
       adaptiveNutRecoveryDeceleration: 'Nut Recovery Peak Braking Deceleration',
@@ -1214,6 +1484,7 @@ export function define_genLauncherSpecs() {
       launcherMassDriverLength: "Accelerator Length",
       launcherRampLength: "Ramp Length",
       launcherElevatedEvacuatedTubeLength: "Elevated Evacuated Tube Length",
+      launcherRecoveryTubeLength: "Recovery Tube Length",
 
       launcherMassDriverBracketsCostOfMaterials: "Brackets Cost of Materials",
       launcherMassDriverRailsCostOfMaterials: "Rails Cost of Materials",
@@ -1227,14 +1498,31 @@ export function define_genLauncherSpecs() {
       launcherMassDriverTotalCostPerMeter: "Accelerator Cost Per Meter",
       
       launcherRampTubeWallCostOfMaterials: "Ramp Tube Wall Cost of Materials",
-      launcherRampBracketsCostOfMaterials: "Ramp Brackets Cost of Materials",
+      launcherNutDecelerationBracketsCostOfMaterials: "Nut Deceleration Brackets Cost of Materials",
       launcherRampRailsCostOfMaterials: "Ramp Rails Cost of Materials",
+      launcherRampUndergroundLength: 'Ramp Buried Tube Length',
+      launcherRampAboveGroundLength: 'Ramp Tube Length Clear of Terrain',
+      launcherRampUnderwaterSupportedLength: 'Ramp Underwater Supported Length',
+      launcherRampTerrainUnknownLength: 'Ramp Unclassified Terrain Length',
+      launcherRampTubeSupportCost: 'Ramp Section Steel Trestle Cost',
+      launcherRampTubeSupportMass: 'Ramp Section Steel Trestle Mass',
+      launcherRecoveryUndergroundLength: 'Nut Recovery Buried Tube Length',
+      launcherRecoveryAboveGroundLength: 'Nut Recovery Tube Length Clear of Terrain',
+      launcherRecoveryUnderwaterSupportedLength: 'Nut Recovery Underwater Supported Length',
+      launcherRecoveryTerrainUnknownLength: 'Recovery Unclassified Terrain Length',
+      launcherRecoveryTubeSupportCost: 'Above Grade Recovery Section Steel Truss Material Cost',
+      launcherRecoveryTubeSupportMass: 'Above Grade Recovery Section Steel Truss Mass',
       launcherRampTunnelingCost: "Ramp Tunneling Cost",
       launcherRampTotalMaterialsCost: "Ramp Total Materials Cost",
       launcherRampTotalCost: "Ramp Total Cost",
       launcherRampTotalCostPerMeter: "Ramp Total Cost Per Meter",
 
       launcherElevatedEvacuatedTubeTubeMass: "Elevated Evacuated Tube Tube Mass",
+      launcherElevatedEvacuatedTubeRingSupportedFraction: "Ring-Supported Tube Fraction",
+      launcherLiftFanMass: "Lift / Station-Keeping Fan Mass",
+      launcherSuspensionCableLength: "Suspension Cable Length",
+      launcherSuspensionCableMass: "Carbon-Fiber Suspension Cable Mass",
+      launcherSuspensionCableCost: "Carbon-Fiber Suspension Cable Cost",
       launcherElevatedEvacuatedTubeBuoyancyPerMeter: "Elevated Evacuated Tube Buoyancy Per Meter",
       launcherAeronauticLiftTotalCapitalCost: "Aeronautic Lift Total Capital Cost",
       aeronauticLiftCapitalCostPerKgOfPayload: "Aeronautic Lift Capital Cost Per Kg of Payload",
@@ -1244,6 +1532,56 @@ export function define_genLauncherSpecs() {
       launcherElevatedEvacuatedTubeTotalCostPerMeter: "Elevated Evacuated Tube Total Cost Per Meter",
 
       launcherVacuumPumpsCapitalCost: "Capital Cost of Vacuum Pumps",
+      launcherMooringBallastMass: 'Submerged Tube Reinforced Concrete Wall Mass',
+      launcherMooringBallastCost: 'Submerged Tube Reinforced Concrete Wall Material Cost',
+      launcherSubmergedTubeConcreteVolume: 'Submerged Tube Reinforced Concrete Wall Volume',
+      launcherSubmergedTubeConcreteMass: 'Submerged Tube Concrete Mass',
+      launcherSubmergedTubeReinforcementMass: 'Submerged Tube Reinforcing Steel Mass',
+      launcherMooringMaterialMass: 'All Mooring Lines Material Mass',
+      launcherMooringMaterialCost: 'All Mooring Lines Material Cost',
+      launcherMooringDM20Price: 'Mooring Material Price',
+      launcherMooringEngineeringFactor: 'Mooring Engineering Factor',
+      launcherMooringAnchorCount: 'Mooring Anchor Count',
+      launcherMooringAnchorCost: 'Mooring Seabed Anchors Cost',
+      launcherMassDriverMooringAnchorCost: 'Submerged Acceleration Section Anchor Material Cost',
+      launcherRampMooringAnchorCost: 'Submerged Ramp Section Anchor Material Cost',
+      launcherRecoveryMooringAnchorCost: 'Submerged Recovery Section Anchor Material Cost',
+      launcherMassDriverMooringMass: 'Submerged Acceleration Section Mooring Line Mass',
+      launcherMassDriverMooringMaterialCost: 'Submerged Acceleration Section Mooring Material Cost',
+      launcherMassDriverMooringLength: 'Submerged Acceleration Section Total Forked Line Length',
+      launcherMassDriverMooringNetUplift: 'Submerged Acceleration Section Net Tube Uplift',
+      launcherMassDriverMooringMaxNetBuoyancyPerMeter: 'Submerged Acceleration Section Peak Net Tube Buoyancy Per Metre',
+      launcherMassDriverMooringMinTrunkDiameter: 'Submerged Acceleration Section Minimum Trunk Rope Diameter',
+      launcherMassDriverMooringMaxTrunkDiameter: 'Submerged Acceleration Section Maximum Trunk Rope Diameter',
+      launcherMassDriverMooringMaxTipDiameter: 'Submerged Acceleration Section Maximum Attachment Rope Diameter',
+      launcherMassDriverMooringMaxAnchorTension: 'Submerged Acceleration Section Maximum Anchor Tension',
+      launcherMassDriverMooringUnknownLength: 'Submerged Acceleration Section Unknown Mooring Bathymetry Length',
+      launcherMassDriverMooringUnusableLength: 'Submerged Acceleration Section Unsuitable Anchor Bathymetry Length',
+      launcherMassDriverMooringNonBuoyantLength: 'Submerged Acceleration Section Nonbuoyant Marine Span Length',
+      launcherRampMooringMass: 'Submerged Ramp Section Mooring Line Mass',
+      launcherRampMooringMaterialCost: 'Submerged Ramp Section Mooring Material Cost',
+      launcherRampMooringLength: 'Submerged Ramp Section Total Forked Line Length',
+      launcherRampMooringNetUplift: 'Submerged Ramp Section Net Tube Uplift',
+      launcherRampMooringMaxNetBuoyancyPerMeter: 'Submerged Ramp Section Peak Net Tube Buoyancy Per Metre',
+      launcherRampMooringMinTrunkDiameter: 'Submerged Ramp Section Minimum Trunk Rope Diameter',
+      launcherRampMooringMaxTrunkDiameter: 'Submerged Ramp Section Maximum Trunk Rope Diameter',
+      launcherRampMooringMaxTipDiameter: 'Submerged Ramp Section Maximum Attachment Rope Diameter',
+      launcherRampMooringMaxAnchorTension: 'Submerged Ramp Section Maximum Anchor Tension',
+      launcherRampMooringUnknownLength: 'Submerged Ramp Section Unknown Mooring Bathymetry Length',
+      launcherRampMooringUnusableLength: 'Submerged Ramp Section Unsuitable Anchor Bathymetry Length',
+      launcherRampMooringNonBuoyantLength: 'Submerged Ramp Section Nonbuoyant Marine Span Length',
+      launcherRecoveryMooringMass: 'Submerged Recovery Section Mooring Line Mass',
+      launcherRecoveryMooringMaterialCost: 'Submerged Recovery Section Mooring Material Cost',
+      launcherRecoveryMooringLength: 'Submerged Recovery Section Total Forked Line Length',
+      launcherRecoveryMooringNetUplift: 'Submerged Recovery Section Net Tube Uplift',
+      launcherRecoveryMooringMaxNetBuoyancyPerMeter: 'Nut Recovery Peak Net Tube Buoyancy Per Metre',
+      launcherRecoveryMooringMinTrunkDiameter: 'Nut Recovery Minimum Trunk Rope Diameter',
+      launcherRecoveryMooringMaxTrunkDiameter: 'Nut Recovery Maximum Trunk Rope Diameter',
+      launcherRecoveryMooringMaxTipDiameter: 'Nut Recovery Maximum Attachment Rope Diameter',
+      launcherRecoveryMooringMaxAnchorTension: 'Nut Recovery Maximum Anchor Tension',
+      launcherRecoveryMooringUnknownLength: 'Nut Recovery Unknown Mooring Bathymetry Length',
+      launcherRecoveryMooringUnusableLength: 'Nut Recovery Unsuitable Anchor Bathymetry Length',
+      launcherRecoveryMooringNonBuoyantLength: 'Nut Recovery Nonbuoyant Marine Span Length',
       launcherTotalCapitalCost: "System Total Capital Cost",
 
       interiorVolumeOfEvacuatedTubes: "Interior Volume of Evacuated Tubes",
@@ -1263,11 +1601,25 @@ export function define_genLauncherSpecs() {
 
     }
     
+    if(this.submergedRampLoadCheck?.length>0) {
+      const check=this.submergedRampLoadCheck
+      specs.launcherSubmergedRampMaximumUpwardGuidewayAcceleration={value:check.maxAcceleration,units:'m/s2'}
+      specs.launcherSubmergedRampAdditionalDynamicUpliftPerMeter={value:check.additionalUpwardMooringLoadPerMeter,units:'N/m'}
+    }
+    tableOutput=true
     print("===========================================")
+    if(this.submergedRampLoadCheck?.length>0) {
+      const check=this.submergedRampLoadCheck
+      print('Submerged Ramp Compression Trestles Required:',check.safe?'NO':'YES')
+      print('Submerged Ramp Maximum Upward Guideway Acceleration:',myFormat(check.maxAcceleration,3),'m/s2')
+      print('Submerged Ramp Additional Launch Uplift:',myFormat(check.additionalUpwardMooringLoadPerMeter,3),'N/m')
+    }
     variableNames.forEach(v => {
       const spec = specs[v]
       const label = descriptions[v] || v
+      if(spec?.value===0||spec?.value===null)return
       if (spec) {
+        if(spec.value===null){print(label+': Not estimated');return}
         if (spec.units == "USD") {
           if (spec.value >= 1e8) {
             print(label + ":", myFormat(spec.value / 1e9, 3), "B", spec.units)
@@ -1278,6 +1630,7 @@ export function define_genLauncherSpecs() {
           }
         }
         else if (spec.units == "m") {
+          if(spec.value!==0&&Math.abs(spec.value)<1){print(label+":",myFormat(spec.value*1000,1),"mm");return}
           if (spec.value >= 1e3) {
             print(label + ":", myFormat(spec.value / 1e3), "km")
           } else {
@@ -1304,10 +1657,13 @@ export function define_genLauncherSpecs() {
         else {
           print(label + ":", myFormat(spec.value, 3), spec.units)
         }
-      } else {
-        print(label + ": (no data)")
       }
     })
+    for(const row of this.engineeringSectionRows) {
+      const divisor=row.units==='USD'&&row.value>=1e8?1e9:row.units==='m'&&row.value>=1000?1000:1
+      const units=divisor===1e9?'B USD':divisor===1000?'km':row.units
+      print(row.label+':',myFormat(row.value/divisor,divisor>1?3:1),units)
+    }
     
   }
 

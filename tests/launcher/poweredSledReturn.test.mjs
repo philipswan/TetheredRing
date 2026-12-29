@@ -50,8 +50,10 @@ test('rejects a return that cannot stop on the ramp rather than placing storage 
 test('drag reference area uses the sled section and physical scales, never visual exaggeration',()=>{
   const p=createParameterDefinitions(),area=launchSledFrontalArea(p)
   assert.ok(area>0)
-  p.launcherArchitecture.value=1;p.launcherVisualRadiusScale.value=100;p.launcherVisualLengthScale.value=100
-  near(launchSledFrontalArea(p),area)
+  p.launcherArchitecture.value=1
+  const slottedArea=launchSledFrontalArea(p);assert.ok(slottedArea<area)
+  p.launcherVisualRadiusScale.value=100;p.launcherVisualLengthScale.value=100
+  near(launchSledFrontalArea(p),slottedArea)
   p.launchSystemRightwardScaleFactor.value=2;p.launchSystemUpwardScaleFactor.value=3
   assert.ok(launchSledFrontalArea(p)>0)
   assert.notEqual(launchSledFrontalArea(p),area)

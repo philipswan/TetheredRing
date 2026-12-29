@@ -55,3 +55,27 @@ test('telephoto keeps the separate static upper rail frame visible beside the mo
   assert.equal(frame.visibleZones[0],1,'upper track stays modeled at the reported 1.4 degree FOV')
   assert.equal(frame.cameraRange,200000)
 })
+
+
+test('orthographic inspection allocates production hardware around its target, not its camera',async()=>{
+  const {Vector3}=await import('three')
+  const {defineAnimate}=await import('../../src/launcher/launcherAnimate.js')
+  const object={d:0,model:null,placeAndOrientModel(){}}
+  const frame={cameraRange:1000,numZones:1,wedges:[{screws:[object]}],curve:{numZones:[1],startZone:[0],
+    getPointAt:()=>new Vector3(),superCurves:[{getStartFinishZoneIndices:()=>[0,1]}]}}
+  const screws={className:'screws',prototype:{},refFrames:[frame],isVisible:true,modelRange:()=>170,
+    acquireModel:()=>({}),releaseModel(){},hasChanged:false,isDynamic:false}
+  const launch={refFrames:[frame],objectClasses:[screws],glow:{update(){}},frozenTimeSinceStart:0,pixelsPerRadian:62}
+  const animate=defineAnimate(),camera=new Vector3(300,0,0)
+  animate.call(launch,0,camera,1)
+  assert.equal(object.model,null,'perspective cutoff is shorter than the orthographic camera offset')
+  launch.modelInspection={position:new Vector3(),radius:25}
+  animate.call(launch,0,camera,1)
+  assert.ok(object.model,'the actual hardware under the inspected component must be allocated')
+  camera.set(600,0,0);launch.pixelsPerRadian=30
+  animate.call(launch,0,camera,1)
+  assert.ok(object.model,'zoom and orbit distance must not remove inspected hardware')
+  launch.modelInspection=null
+  animate.call(launch,0,camera,1)
+  assert.equal(object.model,null,'normal perspective culling is restored outside inspection')
+})

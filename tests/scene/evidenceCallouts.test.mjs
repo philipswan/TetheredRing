@@ -498,12 +498,13 @@ test('surface leader tips hit the rendered close-up mesh after rotation and tran
 test('terminal mooring and pretension lines retain distinct semantic geometry', async () => {
   await import('../support/rawImports.mjs')
   const {AnchorCables} = await import('../../src/launcher/AnchorCables.js')
+  const {mooringAnchor} = await import('../../src/launcher/mooringAnchor.js')
   const cables = new AnchorCables({parent: new Group(), toLocal: (point, out) => out.copy(point),
     legs: [], ellipsoid: {}, sampleHeight: () => null})
   try {
     cables.build([
-      {top: new Vector3(0, 100, 0), anchor: new Vector3(100, 0, 0), shape: 0.01},
-      {top: new Vector3(0, 100, 0), anchor: new Vector3(1000, 0, 0), shape: 100, pretension: true},
+      {top: new Vector3(0, 100, 0), anchor: new Vector3(100, 0, 0), layout: mooringAnchor(new Vector3(100, 0, 0),new Vector3(200,100,0),1), shape: 0.01},
+      {top: new Vector3(0, 100, 0), anchor: new Vector3(1000, 0, 0), layout: mooringAnchor(new Vector3(1000, 0, 0),new Vector3(1100,100,0),1), shape: 100, pretension: true},
     ])
     const mooring = cables.group.getObjectByName('anchorCableLines')
     const pretension = cables.group.getObjectByName('pretensionCableLines')

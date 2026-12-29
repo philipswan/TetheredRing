@@ -2,15 +2,36 @@ import { screwStateAtDistance, screwStateAtTime } from './rampMotion.js'
 import { estimateGrapplerStrength } from './grapplerStrength.js'
 import { GrapplerEstimateError } from './GrapplerEstimateError.js'
 
+// One load/pose source for production engineering and inspection charts.
+export function productionGrapplerLoadAt(params,launcher,nut,time) {
+  const motion=launcher.screwMotion
+  const trainMass = ['launcherAdaptiveNutMass', 'launchSledMass', 'launchVehicleEmptyMass', 'launchVehiclePayloadMass',
+    'launchVehiclePropellantMass'].reduce((sum, key) => sum + params[key].value, 0)
+  const nutMass = params.launcherAdaptiveNutMass.value
+  const state = screwStateAtTime(motion, time)
+  const braking = time >= motion.brakingStartTime
+  const acceleration = braking ? -launcher.adaptiveNutBrakingProfile.brakingAt(time - motion.brakingStartTime)
+    : time <= motion.horizontalTime ? motion.acceleration : launcher.rampProfile.atTime(time - motion.horizontalTime).forward
+  const forwardForce = (braking ? nutMass : trainMass) * acceleration
+  // Launch zero starts after its feeder transit; screw phase uses the global launch clock.
+  const globalTime = time + launcher.timeWithinFeederRail
+  const preparing=state.s<(nut.screwStartDistance??0)
+  const poseDistance=preparing?nut.screwStartDistance:state.s
+  const poseSpeed=preparing?screwStateAtDistance(motion,poseDistance).v:state.v
+  const onScrews=!preparing&&(motion.screwEndDistance===undefined||state.s<motion.screwEndDistance)&&
+    (nut.threadLayout?.flightsAt(state.s+nut.initialDistance)??1)>0
+  const poses = nut.grapplerStateAt(poseDistance, (globalTime * nut.screwRevolutionsPerSecond) % 1,
+    globalTime, 0, onScrews||preparing, poseSpeed)
+  if(preparing)poses.grapplerPoses.forEach(pose=>{pose.attached=false})
+  return {state,braking,forwardForce:preparing||time>=motion.screwEndTime?0:forwardForce,poses,poseSpeed,globalTime}
+}
+
 export function sampleGrapplerLoads(params, launcher, nut, steps = 256) {
   const motion = launcher.screwMotion
   if (!motion || !launcher.rampProfile || !launcher.adaptiveNutBrakingProfile) {
     throw new GrapplerEstimateError('Grappler strength estimation requires the solved launch ramp and nut braking profiles.')
   }
   if (!Number.isInteger(steps) || steps < 2) throw new Error('Grappler load sampling requires at least two intervals.')
-  const trainMass = ['launcherAdaptiveNutMass', 'launchSledMass', 'launchVehicleEmptyMass', 'launchVehiclePayloadMass',
-    'launchVehiclePropellantMass'].reduce((sum, key) => sum + params[key].value, 0)
-  const nutMass = params.launcherAdaptiveNutMass.value
   const start = screwStateAtDistance(motion, nut.screwStartDistance).t
   const end = motion.screwEndTime
   const times = new Set([start, end, motion.horizontalTime, motion.brakingStartTime])
@@ -19,16 +40,8 @@ export function sampleGrapplerLoads(params, launcher, nut, steps = 256) {
   for (let i = 0; i <= steps; i++) times.add(start + (end - start) * i / steps)
   const samples = []
   for (const time of [...times].filter(t => t >= start && t <= end).sort((a, b) => a - b)) {
-    const state = screwStateAtTime(motion, time)
-    const braking = time >= motion.brakingStartTime
-    const acceleration = braking ? -launcher.adaptiveNutBrakingProfile.brakingAt(time - motion.brakingStartTime)
-      : time <= motion.horizontalTime ? motion.acceleration : launcher.rampProfile.atTime(time - motion.horizontalTime).forward
-    const forwardForce = (braking ? nutMass : trainMass) * acceleration
-    if (forwardForce === 0) continue
-    // Launch zero starts after its feeder transit; screw phase uses the global launch clock.
-    const globalTime = time + launcher.timeWithinFeederRail
-    const poses = nut.grapplerStateAt(state.s, (globalTime * nut.screwRevolutionsPerSecond) % 1,
-      globalTime, 0, true, state.v)
+    const {state,braking,forwardForce,poses}=productionGrapplerLoadAt(params,launcher,nut,time)
+    if(forwardForce===0)continue
     const engaged = []
     poses.grapplerPoses.forEach((pose, i) => {
       const mix = poses.grapplerFaceMix[i]

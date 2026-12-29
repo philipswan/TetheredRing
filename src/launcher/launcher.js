@@ -1,3 +1,15 @@
+import {updateUnderwaterTunnelPortals} from './TunnelPortals.js'
+import {createRecoveryEndPretension} from './AnchorCables.js'
+import {submergedRampLoadCheck} from './submergedRampLoads.js'
+import {designTubeFork} from './separateNutRecovery.js'
+import {marineRecoverySite} from './marineRecovery.js'
+import {MIN_DEPTH as terminalMinimumDepth} from './OceanTerminal.js'
+import {massDriverBracketModel} from './MassDriverBracket.js'
+import {updateAboveGradeSupports} from './AboveGradeSupports.js'
+import {tubeWallInstalledMass} from './tubeWallSizing.js'
+import {launcherTerrainProfiles} from './launcherTerrainAnalysis.js'
+import {LauncherBrackets} from './LauncherBrackets.js'
+import {planTubeSuspension} from './suspensionTethers.js'
 import {upperRailOffset} from './separateNutRecovery.js'
 import {inlineNutStorageLayout} from './inlineNutStorageLayout.js'
 import {InlineNutStorage} from './InlineNutStorage.js'
@@ -24,7 +36,6 @@ import { launchSledModel, virtualLaunchSled } from './LaunchSled.js'
 import { adaptiveNutModel, virtualAdaptiveNut } from './AdaptiveNut.js'
 import { massDriverTubeModel, virtualMassDriverTube } from './MassDriverTube.js'
 import { massDriverRailModel, virtualMassDriverRail } from './MassDriverRail.js'
-import { massDriverBracketModel, virtualMassDriverBracket, virtualRailOnlyBracket } from './MassDriverBracket.js'
 import { massDriverScrewModel, virtualMassDriverScrew, createScrewModelPair } from './MassDriverScrew.js'
 import { InstancedProxyPool } from '../scene/InstancedProxyPool.js'
 import { Highlights } from '../scene/Highlights.js'
@@ -137,6 +148,7 @@ export class launcher {
     switch (dParamWithUnits['launchTrajectorySelector'].value) {
       default:
         this.tubeModelObject = new massDriverTubeModel(dParamWithUnits)
+        this.tubeModelObject.hasOcean=planetSpec.hasOcean
         this.tubeModelObject.ellipsoid = planetSpec.ellipsoid  // for the mooring cables (see setTerrainSampler)
         this.railModelObject = new massDriverRailModel(dParamWithUnits)
         this.bracketModelObject = new massDriverBracketModel(dParamWithUnits)
@@ -185,6 +197,7 @@ export class launcher {
   // Rebuilds the trajectory curves, the reference frames and every virtual object. Safe to call on its
   // own (main.js's parameter sweep does): existing models are released first.
   updateReferenceFrames(dParamWithUnits, timeSinceStart, planetCoordSys, planetSpec, tetheredRingRefCoordSys, mainRingCurve, crv, specs, genLauncherKMLFile, kmlFile) {
+    this.bracketInfrastructure?.dispose();this.bracketInfrastructure=null
     this.tubeSuspension?.dispose()
     this.tubeSuspension = null
     this.tubeStabilization?.dispose()
@@ -252,29 +265,24 @@ export class launcher {
           const tubePath = makePath('stagedLaunchTubePath', [this.queueInfrastructure.curve, ...this.polyCurveForrf3.superCurves])
           this.refFrames.push(new referenceFrame(tubePath, numZones, this.cameraRange[2], 0, 0, 0, 'stagedLaunchTubeRefFrame'))
         }
-        if (this.tubeFork) attachForkTubeProfile(this.refFrames[this.queueInfrastructure ? 5 : 3].curve, this.tubeFork)
+        attachForkTubeProfile(this.refFrames[this.queueInfrastructure ? 5 : 3].curve, this.tubeFork,dParamWithUnits.elevatedEvacuatedTubeInnerRadius.value,dParamWithUnits.launcherMassDriverTubeInnerRadius.value)
+        if(this.queueInfrastructure&&planetSpec.hasOcean) {
+          const terminal=this.queueInfrastructure.terminalFrame
+          const altitude=tram.ecefToGeodetic(...terminal.point.toArray(),planetSpec.ellipsoid).alt
+          if(altitude<=-terminalMinimumDepth)this.refFrames[5].curve.tubeStartDistance=Math.max(0,this.queueInfrastructure.curve.getLength()+this.queueInfrastructure.terminalForward)
+        }
         let railRefIndex = 2
         if (this.queueInfrastructure) {
           railRefIndex = this.refFrames.length
           const railPath = makePath('stagedLaunchRailPath', [this.queueInfrastructure.curve, ...this.polyCurveForrf2.superCurves])
           this.refFrames.push(new referenceFrame(railPath, numZones, this.cameraRange[1], 0, 0, 0, 'stagedLaunchRailRefFrame'))
         }
-        const supportCurves = [this.queueInfrastructure?.curve, this.feederRailCurve, this.massDriver1Curve]
-          .filter(curve => curve && curve.getLength() > 0)
-        let supportRefIndex = null
-        this.railOnlySupportLength = 0
-        if (supportCurves.length > 0) {
-          supportRefIndex = this.refFrames.length
-          const supportPath = makePath('screwFreeRailSupportPath', supportCurves)
-          this.railOnlySupportLength = supportPath.getLength()
-          this.refFrames.push(new referenceFrame(supportPath, numZones, this.cameraRange[1], 0, 0, 0, 'screwFreeRailSupportRefFrame'))
-        }
         this.launchTrajectoryLine = this.polyCurveForrf4
         this.updateTerrainFits()
 
         // Which reference frame each class of virtual object lives in
         this.classRefFrameIndex = new Map([
-          [virtualMassDriverTube, this.queueInfrastructure ? 5 : 3], [virtualMassDriverRail, railRefIndex], ...(supportRefIndex === null ? [] : [[virtualRailOnlyBracket, supportRefIndex]]), [virtualMassDriverBracket, 0], [virtualMassDriverScrew, 0],
+          [virtualMassDriverTube, this.queueInfrastructure ? 5 : 3], [virtualMassDriverRail, railRefIndex], [virtualMassDriverScrew, 0],
           [virtualAdaptiveNut, 1], [virtualLaunchSled, 2], [virtualLaunchVehicle, 4], [virtualHumanFigure, 0]])
         this.virtualMassDriverTube = virtualMassDriverTube
         // The mass driver's highlight from afar, where its models are not drawn.
@@ -310,6 +318,10 @@ export class launcher {
     this.configureObjectClasses(dParamWithUnits, planetSpec)
     this.buildModelPools(dParamWithUnits)
     this.configureStashingFacility(dParamWithUnits)
+    this.configureBrackets(dParamWithUnits)
+    this.tubeWallMassPerMeter=tubeWallInstalledMass(dParamWithUnits,this)
+    this.tubeModelObject.wallInstalledMass=this.tubeWallMassPerMeter
+    this.updateTerrainFits()
     this.objectClasses.forEach(objectClass => {
       if (objectClass.numObjects > 0) objectClass.addNewVirtualObjects(objectClass.refFrames)
     })
@@ -362,8 +374,6 @@ export class launcher {
         case virtualLaunchVehicle: objectClass.update(dParamWithUnits, planetSpec); break
         case virtualLaunchSled: objectClass.update(dParamWithUnits); break
         case virtualAdaptiveNut: objectClass.update(dParamWithUnits, length); break
-        case virtualRailOnlyBracket: objectClass.update(dParamWithUnits, this.railOnlySupportLength, this.versionNumber); break
-        case virtualMassDriverBracket: objectClass.update(dParamWithUnits, segments, length, this.versionNumber); break
         case virtualMassDriverScrew: objectClass.update(dParamWithUnits, length, segments, length, this.massDriverScrewMaterials, this.versionNumber); break
         case virtualMassDriverRail: objectClass.update(dParamWithUnits, this.versionNumber); objectClass.modelFactory = this.railModelObject; break
         case virtualMassDriverTube: objectClass.update(dParamWithUnits, this.versionNumber); objectClass.modelFactory = this.tubeModelObject; break
@@ -484,64 +494,12 @@ export class launcher {
         screwModels.visible = false
         virtualMassDriverScrew.unallocatedModels.push(screwModels)
       }],
-      [virtualMassDriverBracket, () => {
-        // Brackets are identical, so they are drawn instanced: the pooled "models" are proxies whose
-        // transforms InstancedProxyPool copies into a full-detail and a low-detail InstancedMesh.
-        virtualMassDriverBracket.instancePool?.dispose()
-        const segmentSpacing = this.accelerationScrewLength / Math.max(1, this.massDriverScrewSegments)
-        const high = this.bracketModelObject.createModel(segmentSpacing)
-        const low = this.bracketModelObject.createModel(segmentSpacing, this.bracketModelObject.lowDetailShape)
-        const pool = new InstancedProxyPool({
-          name: 'massDriver2Bracket',
-          highlight: 'massDriver',
-          parent: this.scene,
-          size: 2 * dParamWithUnits['launcherMassDriverTubeInnerRadius'].value,
-          castShadow: true,
-          levels: [
-            { geometry: high.geometry, material: high.material, minPixels: 40 },
-            { geometry: low.geometry, material: low.material, minPixels: 1 },
-          ],
-        })
-        virtualMassDriverBracket.instancePool = pool
-        virtualMassDriverBracket.createPooledModel = () => {
-          const proxy = pool.createProxy()
-          proxy.visible = false
-          return proxy
-        }
-        virtualMassDriverBracket.unallocatedModels.push(virtualMassDriverBracket.createPooledModel())
-      }],
-      [virtualRailOnlyBracket, () => {
-        // Brackets are identical, so they are drawn instanced: the pooled "models" are proxies whose
-        // transforms InstancedProxyPool copies into a full-detail and a low-detail InstancedMesh.
-        virtualRailOnlyBracket.instancePool?.dispose()
-        const segmentSpacing = 0
-        const high = this.bracketModelObject.createModel(segmentSpacing, this.bracketModelObject.railSupportShapes)
-        const low = this.bracketModelObject.createModel(segmentSpacing, this.bracketModelObject.lowDetailRailSupportShapes)
-        const pool = new InstancedProxyPool({
-          name: 'railOnlyBracket',
-          highlight: 'massDriver',
-          parent: this.scene,
-          size: 2 * dParamWithUnits['launcherMassDriverTubeInnerRadius'].value,
-          castShadow: true,
-          levels: [
-            { geometry: high.geometry, material: high.material, minPixels: 40 },
-            { geometry: low.geometry, material: low.material, minPixels: 1 },
-          ],
-        })
-        virtualRailOnlyBracket.instancePool = pool
-        virtualRailOnlyBracket.createPooledModel = () => {
-          const proxy = pool.createProxy()
-          proxy.visible = false
-          return proxy
-        }
-        virtualRailOnlyBracket.unallocatedModels.push(virtualRailOnlyBracket.createPooledModel())
-      }],
     ])
     this.objectClasses.forEach(objectClass => {
       const build = builders.get(objectClass)
       if (!build) return
-      // Screw and bracket templates are shaped by the trajectory curves too
-      const curveDependent = (objectClass === virtualMassDriverScrew) || (objectClass === virtualMassDriverBracket) || (objectClass === virtualRailOnlyBracket)
+      // Screw templates are shaped by the trajectory curves too
+      const curveDependent = (objectClass === virtualMassDriverScrew)
       const signature = objectClass.signatureOf(dParamWithUnits) + (curveDependent ? '|' + this.trajectoryVersion : '')
       if (signature !== objectClass.poolSignature || objectClass.unallocatedModels.length === 0) {
         objectClass.removeAllVirtualObjects()
@@ -562,7 +520,7 @@ export class launcher {
 
   updateTerrainFits() {
     const generation = this.terrainFitGeneration = (this.terrainFitGeneration ?? 0) + 1
-    this.terrainReady = track(Promise.all([this.updateFallBacks(), this.updateCoilRest(generation), this.fitStashingSite(generation)])
+    this.terrainReady = track(Promise.all([this.updateFallBacks(), this.updateCoilRest(generation), this.fitStashingSite(generation), this.updateEngineeringTerrain(generation)])
       .catch(error => console.warn('Could not fit the launcher to the terrain:', error)))
   }
 
@@ -621,6 +579,16 @@ export class launcher {
     args[1] = this.timeSinceStart ?? args[1]
     this.updateReferenceFrames(...args)
     return this.terrainReady
+  }
+
+  configureBrackets(params) {
+    const radial=params.launcherVisualRadiusScale?.value??1
+    this.visualTubeFork=this.tubeFork&&radial>1?designTubeFork(params,this.launchRampCurve[1],this.launchRampCurve[0],this.nutRecovery,radial):this.tubeFork
+    for(const frame of this.refFrames??[])if(frame.curve.tubeProfileAt)attachForkTubeProfile(frame.curve,this.visualTubeFork,params.elevatedEvacuatedTubeInnerRadius.value,params.launcherMassDriverTubeInnerRadius.value)
+    this.bracketInfrastructure?.dispose();this.bracketInfrastructure=null
+    if(params.launchTrajectorySelector.value===0&&this.launchRampCurve&&this.launchSledBrakingCurve) {
+      this.bracketInfrastructure=new LauncherBrackets({params,launcher:this,parent:this.scene})
+    }
   }
 
   configureStashingFacility(params) {
@@ -911,6 +879,48 @@ export class launcher {
     return null
   }
 
+  setEngineeringTerrainSampler(sampler) {
+    this.engineeringTerrainSampler=sampler
+    this.updateTerrainFits()
+  }
+
+  async updateEngineeringTerrain(generation) {
+    if(!this.engineeringTerrainSampler||!this.engineeringTerrainParams||!this.launchRampCurve?.[1])return
+    const key=[...this.launchRampCurve,this.evacuatedTubeCurve,this.inlineNutStorage?.capacity,
+      ...Object.values(this.tubeWallMassPerMeter??{}),
+      ...[this.feederRailCurve,this.massDriver1Curve,this.massDriver2Curve],
+      ...['launcherTrussWidthHeightRatio','launcherTrussSteelYieldStrength','launcherTrussSteelElasticModulus','launcherTrussEngineeringFactor','launcherTrussMemberWallFraction','launcherTrussMinimumMemberDiameter','launcherTubeSupportSpacing','launcherTerrainSampleSpacing','launcherMassDriverTubeInnerRadius','launcherMassDriverTubeWallThickness',
+      'launcherMassDriverTubeLinerThickness','elevatedEvacuatedTubeInnerRadius','elevatedEvacuatedTubeThickness',
+      'launcherSubmergedTubeMassRatio','launcherSubmergedTubeSteelVolumeFraction','densityOfConcrete','costOfConcrete','launcherMooringSpanPerCableLength','launcherMassDriverMooringSpacing','launcherMassDriverMooringForkLevels','launcherMassDriverMooringSpread']
+      .map(k=>this.engineeringTerrainParams[k].value)]
+    if(!this.engineeringTerrainKey?.every((v,i)=>v===key[i])) {
+      this.engineeringTerrainKey=key;this.terrainProfiles=null
+      this.engineeringTerrainPromise=launcherTerrainProfiles(this,this.engineeringTerrainParams,this.planetSpec,this.engineeringTerrainSampler)
+    }
+    const profiles=await this.engineeringTerrainPromise
+    if(generation===this.terrainFitGeneration){
+      this.terrainProfiles=profiles
+      if(this.nutRecovery&&this.planetSpec.hasOcean&&this.nutRecoverySiteOverride?.key!==this.nutRecoverySiteKey) {
+        const site=await marineRecoverySite(this,profiles)
+        if(generation!==this.terrainFitGeneration)return
+        this.nutRecoverySiteOverride={key:this.nutRecoverySiteKey,...(site??{marineStartDistance:null})}
+        if(site) {
+          const args=[...this.referenceFrameArgs];args[1]=this.timeSinceStart??args[1]
+          // Rebuild through the normal update entry point so recovery meshes,
+          // suspension, reference frames and timing all use the fitted path.
+          this.previousTrajectoryCurvesParameters.clear()
+          this.update(...args)
+          return
+        }
+      }
+      this.submergedRampLoadCheck=submergedRampLoadCheck(profiles.routes.find(r=>r.name==='vehicle'),this.launchRampCurve[1].profile,this.engineeringTerrainParams,this.adaptiveNutDetachDistance)
+      const loadCheck=this.submergedRampLoadCheck
+      if(!loadCheck.safe)console.warn(`Submerged ramp requires compression trestles for upward train acceleration: ${loadCheck.maxAcceleration.toFixed(3)} m/s² at ${(loadCheck.criticalDistance/1000).toFixed(3)} km from the ramp entrance.`)
+      await updateAboveGradeSupports(this,this.engineeringTerrainParams,this.scene)
+      await updateUnderwaterTunnelPortals(this,this.engineeringTerrainParams,this.scene)
+    }
+  }
+
   // fixedTerrainHeight(latDeg, lonDeg) -> Promise<metres | null>: the ground's height from fixed data (the same
   // wherever the camera has been: Planet.fixedGroundHeight), to fit the launcher to (updateTerrainFits).
   setFixedTerrainHeight(fixedTerrainHeight) {
@@ -1009,7 +1019,7 @@ export class launcher {
     if(className==='virtualAdaptiveNuts'&&this.inlineNutStorage) {
       const limit=MovingVirtualObject.stagedLaunches>0?MovingVirtualObject.stagedLaunches-1:Infinity
       const parked=this.inlineNutStorage.displayedFrameAt(launchIndex,adj,limit)
-      if(parked)return parked
+      if(parked)return {...parked,curve:this.inlineNutStorage.curve}
     }
     const deltaT = Math.max(-objectClass.queueLead(), Math.min(pathDuration(refFrame.curve), adj - launchIndex * objectClass.tInc))
     const object = Object.create(objectClass.prototype)
@@ -1019,7 +1029,7 @@ export class launcher {
     const position = objectClass.visualScale
       ? visuallyScaleLauncherPoint(frame.centre, launchTrainVisualPivot(frame, objectClass.vehicleCentreOffset), frame.orientation, objectClass.visualScale)
       : frame.centre
-    return { position, forward: frame.forward, upward: frame.upward, rightward: frame.rightward }
+    return { position, forward: frame.forward, upward: frame.upward, rightward: frame.rightward,curve:frame.f.curve }
   }
 
   // Launch indices of `className` objects in flight at simTime (only every launchStride-th launch is shown).
@@ -1084,7 +1094,9 @@ export class launcher {
   }
 
   update(dParamWithUnits, timeSinceStart, planetCoordSys, planetSpec, tetheredRingRefCoordSys, mainRingCurve, crv, specs, genLauncherKMLFile, kmlFile) {
+    this.engineeringTerrainParams=dParamWithUnits
 
+    this.bracketInfrastructure?.dispose();this.bracketInfrastructure=null
     this.tubeSuspension?.dispose()
     this.tubeSuspension = null
     this.tubeStabilization?.dispose()
@@ -1111,7 +1123,6 @@ export class launcher {
     if (massDriverMode) {
       this.tubeModelObject.update(dParamWithUnits)
       this.railModelObject.update(dParamWithUnits)
-      this.bracketModelObject.update(dParamWithUnits)
     }
 
     this.animateLaunchVehicles = dParamWithUnits['animateLaunchVehicles'].value ? 1 : 0
@@ -1158,13 +1169,17 @@ export class launcher {
       })
       this.refFrames.forEach(refFrame => { refFrame.forceVisibilityRefresh = true })
       this.configureStashingFacility(dParamWithUnits)
+      this.configureBrackets(dParamWithUnits)
+      this.tubeWallMassPerMeter=tubeWallInstalledMass(dParamWithUnits,this)
+      this.tubeModelObject.wallInstalledMass=this.tubeWallMassPerMeter
+      this.updateTerrainFits()
     }
 
-    updateNutRecoveryInfrastructure(this, dParamWithUnits, planetCoordSys)
+    updateNutRecoveryInfrastructure(this, dParamWithUnits, planetCoordSys, createRecoveryEndPretension)
 
     // Propagate the (possibly exaggeration-scaled) camera ranges to reference frames that were not rebuilt.
     const cameraRangeIndex = { massDriver2RefFrame: 0, adaptiveNutRefFrame: 1, launchSledRefFrame: 1,
-      stagedLaunchRailRefFrame: 1, screwFreeRailSupportRefFrame: 1, launchVehicleInTubeRefFrame: 2,
+      stagedLaunchRailRefFrame: 1, launchVehicleInTubeRefFrame: 2,
       stagedLaunchTubeRefFrame: 2, launchVehicleRefFrame: 3, rocketLaunchRefFrame: 3 }
     this.refFrames?.forEach(refFrame => {
       const index = cameraRangeIndex[refFrame.name]
@@ -1172,18 +1187,22 @@ export class launcher {
     })
 
     // Update launch trajectory markers
-    if (massDriverMode && dParamWithUnits.showSuspensionTethers.value && dParamWithUnits.showMassDriverTube.value &&
-      dParamWithUnits.launcherLocationMode.value === 0 && !this.animateElevatedEvacuatedTubeDeployment && this.evacuatedTubeCurve) {
+    this.tubeSuspensionEngineering=null
+    if (massDriverMode && dParamWithUnits.launcherLocationMode.value === 0 && !this.animateElevatedEvacuatedTubeDeployment && this.evacuatedTubeCurve) {
       planetCoordSys.updateWorldMatrix(true, false)
       tetheredRingRefCoordSys.updateWorldMatrix(true, false)
       const ringToPlanet = planetCoordSys.matrixWorld.clone().invert().multiply(tetheredRingRefCoordSys.matrixWorld)
-      this.tubeSuspension = new TubeSuspension({ params: dParamWithUnits, tubeCurve: this.evacuatedTubeCurve,
-        mainRingCurve, crv, ringToPlanet, parent: planetCoordSys, tubeRadius: this.tubeModelObject.radius * this.tubeModelObject.visualRadiusScale })
+      const plan=planTubeSuspension({params:dParamWithUnits,tubeCurve:this.evacuatedTubeCurve,mainRingCurve,crv,ringToPlanet})
+      this.tubeSuspensionEngineering={plan,tubeCurve:this.evacuatedTubeCurve,
+        tubeRadius:dParamWithUnits.elevatedEvacuatedTubeInnerRadius.value,params:dParamWithUnits}
+      if(dParamWithUnits.showSuspensionTethers.value&&dParamWithUnits.showMassDriverTube.value)
+      this.tubeSuspension = new TubeSuspension({ plan,params: dParamWithUnits, tubeCurve: this.evacuatedTubeCurve,
+        mainRingCurve, crv, ringToPlanet, parent: planetCoordSys, tubeRadius: dParamWithUnits.elevatedEvacuatedTubeInnerRadius.value * this.tubeModelObject.visualRadiusScale })
     }
     if (massDriverMode && dParamWithUnits.showStabilizationTethers.value && dParamWithUnits.showMassDriverTube.value &&
       dParamWithUnits.launcherLocationMode.value === 0 && !this.animateElevatedEvacuatedTubeDeployment && this.evacuatedTubeCurve) {
       this.tubeStabilization = new TubeStabilization({ params: dParamWithUnits, tubeCurve: this.evacuatedTubeCurve,
-        parent: planetCoordSys, tubeRadius: this.tubeModelObject.radius * this.tubeModelObject.visualRadiusScale,
+        parent: planetCoordSys, tubeRadius: dParamWithUnits.elevatedEvacuatedTubeInnerRadius.value * this.tubeModelObject.visualRadiusScale,
         ellipsoid: planetSpec.ellipsoid, getSampler: () => this.tubeModelObject.sampleTerrainHeight })
     }
 

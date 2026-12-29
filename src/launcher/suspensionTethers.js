@@ -1,3 +1,4 @@
+import { stationaryRingAttachmentCurves } from '../ring/stationaryRingAttachmentCurves.js'
 import * as THREE from 'three'
 import { curveForkTree, forkedTether, ringEndForkLevel } from '../tethers/forkedTether.js'
 
@@ -49,3 +50,43 @@ export function suspensionBranches({ tubeCurve, ringCurves, ringLength, ringPosi
   return { branches, origin: lowerCenter.clone().lerp(upperCenter, 0.5), extent: lowerCenter.distanceTo(upperCenter) / 2 + station.end - middle }
 }
 
+
+// Shared physical station/attachment plan for rendering and engineering costs.
+export function planTubeSuspension({params,tubeCurve,mainRingCurve,crv,ringToPlanet}) {
+  const spacing = params.launcherSuspensionTetherSpacing.value, attachmentSpacing = params.launcherSuspensionAttachmentSpacing.value
+  const ringCurves = stationaryRingAttachmentCurves(params, crv, mainRingCurve, ringToPlanet)
+  const ringLength = mainRingCurve.getLength(), planetToRing = ringToPlanet.clone().invert()
+  // Parameter-to-length lookup on the actual ellipse (rather than assuming a spherical ring).
+  const lengths = mainRingCurve.getLengths(8192)
+  const positionAt = point => {
+    const local = point.clone().applyMatrix4(planetToRing)
+    let t = (Math.atan2(local.z, local.x) / (2 * Math.PI) + 1) % 1
+    // Find the nearest ring point within the azimuth's neighbourhood.
+    let a = t - 0.01, b = t + 0.01
+    const distance = q => mainRingCurve.getPoint((q % 1 + 1) % 1).distanceToSquared(local)
+    for (let i = 0; i < 28; i++) {
+      const x = a + (b - a) / 3, y = b - (b - a) / 3
+      if (distance(x) < distance(y)) b = y; else a = x
+    }
+    t = (((a + b) / 2) % 1 + 1) % 1
+    const x = t * 8192, i = Math.min(8191, Math.floor(x))
+    return (lengths[i] + (lengths[i + 1] - lengths[i]) * (x - i)) / lengths.at(-1)
+  }
+  const tubeLength = tubeCurve.getLength()
+  const cableLengthAt = distance => {
+    const point = tubeCurve.getPointAt(distance / tubeLength)
+    return point.distanceTo(ringCurves[0].getPointAt(positionAt(point)))
+  }
+  // Trunk spacing tracks the local cable length, so the short cables near the ring crowd together
+  // (and their narrower fans fork less); launcherSuspensionTetherSpacing caps the longest cables.
+  const perLength = params.launcherSuspensionSpacingPerLength.value
+  const spacingAt = distance => Math.min(spacing, Math.max(16 * attachmentSpacing, perLength * cableLengthAt(distance)))
+  const stations = suspensionLayout(tubeLength, spacingAt, attachmentSpacing)
+
+  const supported=stations.flatMap(station=>{
+    const point=tubeCurve.getPointAt(station.distance/tubeLength),ringPosition=positionAt(point)
+    const ringPoint=ringCurves[0].getPointAt(ringPosition)
+    return ringPoint.length()>point.length()?[{station,point,ringPosition,ringPoint}]:[]
+  })
+  return {stations,supported,ringCurves,ringLength,tubeLength}
+}

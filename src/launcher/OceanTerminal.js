@@ -4,7 +4,7 @@ import { windAt } from '../scene/seaPlacement.js'
 import { terminalModel, terminalPretensionAttachments } from './terminalModel.js'
 import { DEFAULT_SCHEDULE, siteSeed } from './terminalPort.js'
 import { TerminalTraffic } from './TerminalTraffic.js'
-import { AnchorCables } from './AnchorCables.js'
+import { AnchorCables, pretensionCableLegs } from './AnchorCables.js'
 import { CONE_OUTER, setLampCount, setLamps, withPortLamps } from './portLamps.js'
 import { track } from '../core/PendingWork.js'
 
@@ -204,7 +204,9 @@ export class OceanTerminal {
     const up = upAt(geo.lat, geo.lon, new THREE.Vector3())
     const back = breech.tangent.clone().addScaledVector(up, -breech.tangent.dot(up)).normalize().negate()
     // Its origin: at sea level on the shaft's axis.
-    const behind = shaft.z - markers.launcher.z
+    const hullBounds=this.model.geometries.Underwater_Terminal.boundingBox??(this.model.geometries.Underwater_Terminal.computeBoundingBox(),this.model.geometries.Underwater_Terminal.boundingBox)
+    const connection={x:(hullBounds.min.x+hullBounds.max.x)/2,y:(hullBounds.min.y+hullBounds.max.y)/2,z:hullBounds.min.z}
+    const behind = shaft.z - connection.z
     const onAxis = breech.point.clone().addScaledVector(back, behind)
     const axis = ecefToGeodetic(onAxis.x, onAxis.y, onAxis.z, this.ellipsoid)
     const o = geodeticToECEF(axis.lat, axis.lon, 0, this.ellipsoid)
@@ -217,7 +219,7 @@ export class OceanTerminal {
     this.geo = axis
 
     // The underwater terminal: its launcher marker at the breech's depth.
-    const drop = geo.alt - markers.launcher.y
+    const drop = geo.alt - connection.y
     this.underwater.position.set(-shaft.x, drop, -shaft.z)
     // The shaft: from its top (in the floating terminal) down to the underwater terminal.
     const p = this.shaft.geometry.attributes.position
@@ -248,11 +250,8 @@ export class OceanTerminal {
     // +Z points back from the breech, away from the ramp. The pair shares that
     // direction so its seabed anchors remain close together rather than splaying out.
     const pretensionDirection = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.quaternion)
-    for (const fairlead of terminalPretensionAttachments(this.model)) {
-      const top = toPlanet(fairlead.add(new THREE.Vector3(-shaft.x, drop, -shaft.z)))
-      legs.push({ top, east: pretensionDirection.dot(east), north: pretensionDirection.dot(north),
-        scope: 1 / Math.tan(5 * Math.PI / 180), shape: 100, pretension: true })
-    }
+    const tops=terminalPretensionAttachments(this.model).map(fairlead=>toPlanet(fairlead.add(new THREE.Vector3(-shaft.x,drop,-shaft.z))))
+    legs.push(...pretensionCableLegs(tops,pretensionDirection,east,north))
     this.cables = new AnchorCables({ parent: this.root, toLocal, legs, ellipsoid: this.ellipsoid, sampleHeight: this.sampleHeight })
     this.site = siteSeed(geo.lat, geo.lon)
     this.traffic.setSite(this.site, this.schedule)

@@ -1,5 +1,10 @@
 import {BufferGeometry, Float32BufferAttribute, Vector3} from 'three'
 
+export function rampOutletRadius(distance,length,nominalRadius,eetRadius,baseRadius=nominalRadius) {
+  const u=Math.max(0,Math.min(1,(distance-(length-10*nominalRadius))/(10*nominalRadius)))
+  return baseRadius+(eetRadius-baseRadius)*u*u*(3-2*u)
+}
+
 export function capsuleSection(radius, separation) {
   return {area:Math.PI*radius**2+2*radius*separation, perimeter:2*Math.PI*radius+2*separation,
     width:2*radius, height:2*radius+separation}
@@ -48,7 +53,9 @@ export function createForkTubeGeometry(stations, {origin, orientation, scale=1})
     up.addScaledVector(forward,-up.dot(forward)).normalize()
     const right=new Vector3().crossVectors(forward,up).normalize()
     for(const [x,z] of capsuleContour(station.radius*scale,station.separation??0,12,station.pinch??0)) {
-      const world=station.centre.clone().addScaledVector(right,x).addScaledVector(up,z)
+      const centre=station.centre.clone()
+      if(Number.isFinite(station.centreOffset))centre.addScaledVector(up,(station.centreOffset-(station.anchorOffset??0))*(scale-1))
+      const world=centre.addScaledVector(right,x).addScaledVector(up,z)
       world.sub(origin).applyQuaternion(orientation)
       positions.push(world.x,world.y,world.z)
       uvs.push(station.along,(uvs.length/2%ringSize)/(ringSize-1))

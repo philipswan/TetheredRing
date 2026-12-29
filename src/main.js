@@ -24,6 +24,7 @@ else {
     enableVR: url.searchParams.get('enableVR') === 'true',
     quality: url.searchParams.get('quality') ?? undefined,
     antialias: url.searchParams.get('msaa') !== 'off',
+    inspectionConfiguration:{site:url.searchParams.get('site')??undefined,destination:url.searchParams.get('destination')??undefined},
     view: (() => {
       try { return JSON.parse(url.searchParams.get('view') ?? 'null') }
       catch { console.warn('The ?view= link is not valid JSON; ignoring it'); return null }
@@ -32,7 +33,13 @@ else {
 
   try {
     await app.init()
-    app.start()
+    if(app.presetId==='grapplerEngineering') {
+      const {startProductionGrapplerView}=await import('./launcher/ProductionGrapplerView.js')
+      window.grapplerEngineering=await startProductionGrapplerView(app)
+    } else if(app.presetId==='bracketEngineering') {
+      const {startBracketEngineeringView}=await import('./launcher/BracketEngineeringView.js')
+      window.bracketEngineering=await startBracketEngineeringView(app)
+    } else app.start()
   }
   catch (err) {
     console.error(err)

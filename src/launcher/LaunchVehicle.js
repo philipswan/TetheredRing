@@ -1,3 +1,4 @@
+import {launchVehicleFinAngles,FIN_TIP_RADIUS_FACTOR,FIN_THICKNESS_FACTOR} from './launchVehicleFins.js'
 import { specificForceAt, capsuleLoad } from './crewAcceleration.js'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -78,15 +79,16 @@ export function createLaunchVehicleGeometry(dParamWithUnits) {
   }
   const hull = new THREE.LatheGeometry(profile, 32)
   const finLength = bodyLength * 0.5
-  const finThickness = radius / 6
+  const finThickness = radius * FIN_THICKNESS_FACTOR
   const fin = new FacesGeometry([
     new THREE.Vector3(0, finLength, radius),
     new THREE.Vector3(finThickness / 2, 0, radius),
     new THREE.Vector3(-finThickness / 2, 0, radius),
-    new THREE.Vector3(0, 0, radius * 1.5),
+    new THREE.Vector3(0, 0, radius * FIN_TIP_RADIUS_FACTOR),
   ], [0, 1, 2, 0, 2, 3, 0, 3, 1, 3, 2, 1])
   const fins = [fin, fin.clone(), fin.clone()]
-  fins.forEach((geometry, i) => geometry.rotateY((i + 1) * 2 * Math.PI / 3))
+  const angles=launchVehicleFinAngles(dParamWithUnits)
+  fins.forEach((geometry, i) => geometry.rotateY(angles[i]))
   const parts = [hull, ...fins]
   const geometry = mergeGeometries(parts, false)
   parts.forEach(part => part.dispose())
@@ -355,7 +357,7 @@ export class virtualLaunchVehicle extends MovingVirtualObject {
   // Parameters that change the procedurally generated vehicle model (offsets/spacing only affect placement).
   static signatureOf(dParamWithUnits) {
     return parameterSignature(dParamWithUnits,
-      ['launchVehicle', 'launchSystem', 'launchFromPlanet', 'showLaunchVehiclePointLight', 'showLaunchVehicleCrew', 'launchVehicleMassDriverForwardAcceleration'],
+      ['launcherArchitecture', 'launchVehicle', 'launchSystem', 'launchFromPlanet', 'showLaunchVehiclePointLight', 'showLaunchVehicleCrew', 'launchVehicleMassDriverForwardAcceleration'],
       ['Spacing', 'Offset', 'CameraRange', 'Mass', 'Thrust', 'FlowRate', 'Exhaust', 'Desired', 'Drag', 'TipRadius', 'Plasma', 'ChamberPressure'])
   }
 

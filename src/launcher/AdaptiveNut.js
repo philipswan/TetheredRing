@@ -661,6 +661,8 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     let hardwareInstance = 0
     for (let grapplerIndex = 0; grapplerIndex < g.numGrapplers; grapplerIndex++) {
       const active = grapplerIndex < activeGrapplers
+      const inspection=om.userData.grapplerInspection
+      const displayed=!inspection||(grapplerIndex>=inspection.firstSlot&&grapplerIndex<inspection.firstSlot+inspection.nSlots)
       let offset, pose, threadPitch
       let padLiftActuation, padRadialActuation, padTwistActuation, padLiftActuationThetaComponent, padLiftActuationYComponent
       if (active) {
@@ -699,7 +701,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
         for (const leftRightSign of SIDES) {
           // Pad
           const padId = g.pads.instanceIds[padInstance++]
-          g.pads.setVisibleAt(padId, active)
+          g.pads.setVisibleAt(padId, active && displayed)
           if (active && padsWanted) {
             _object.position.copy(padPoint(_p0, leftRightSign, rOffset))
             _object.quaternion.identity()
@@ -717,10 +719,10 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
           for (let io = 0; io < INNER_MIDDLE_OUTER.length; io++) {
             const ids = g.hardware.instanceIds
             const pivotId = ids[hardwareInstance++], postId = ids[hardwareInstance++], strutId = ids[hardwareInstance++], cylinderId = ids[hardwareInstance++]
-            g.hardware.setVisibleAt(pivotId, active)
-            g.hardware.setVisibleAt(postId, active && io === 0) // the post is the same for all three joints
-            g.hardware.setVisibleAt(strutId, active)
-            g.hardware.setVisibleAt(cylinderId, active)
+            g.hardware.setVisibleAt(pivotId, active && displayed)
+            g.hardware.setVisibleAt(postId, active && displayed && io === 0) // the post is the same for all three joints
+            g.hardware.setVisibleAt(strutId, active && displayed)
+            g.hardware.setVisibleAt(cylinderId, active && displayed)
             if (!active || !hardwareWanted) continue
             const { pivot, base } = armGeometry.arms[io]
             g.hardware.setMatrixAt(pivotId, _matrix.makeTranslation(pivot))

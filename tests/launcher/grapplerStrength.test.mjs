@@ -5,7 +5,7 @@ import { createParameterDefinitions } from '../../src/params/parameterDefinition
 import { ParameterStore } from '../../src/params/ParameterStore.js'
 import { grapplerArmGeometry } from '../../src/launcher/grapplerArmGeometry.js'
 import { grapplerInterfaceForce, grapplerContactForce, estimateGrapplerPad, sizeGuidedMember, grapplerMaterial, estimateGrapplerStrength } from '../../src/launcher/grapplerStrength.js'
-import { sampleGrapplerLoads, grapplerStrengthReport } from '../../src/launcher/grapplerLoadSampling.js'
+import { sampleGrapplerLoads, grapplerStrengthReport, productionGrapplerLoadAt } from '../../src/launcher/grapplerLoadSampling.js'
 import { virtualAdaptiveNut } from '../../src/launcher/AdaptiveNut.js'
 import { designRamp } from '../../src/launcher/rampMotion.js'
 import { jerkLimitedBrakingProfile, nutElectromagneticHandoff } from '../../src/launcher/trackBraking.js'
@@ -203,4 +203,27 @@ test('real pose snapshots produce X-Z estimates; a trajectory with unsupported l
   near(result.phases.deceleration.force.y, 0)
   assert.ok(result.totalGrapplerMass > 0)
   assert.ok(result.phases.deceleration.time < motion.screwEndTime)
+})
+
+
+test('production chart prepares entry poses without reporting screw loads on the linear motor section', () => {
+  const params=fixture(),calls=[]
+  const motion={initialVelocity:100,acceleration:10,horizontalTime:10,horizontalLength:1500,
+    brakingStartTime:11,screwEndTime:12,screwEndDistance:2000,duration:13,
+    samples:[{t:10,s:1500,v:200},{t:13,s:2100,v:0}]}
+  const launcher={screwMotion:motion,timeWithinFeederRail:2,rampProfile:{atTime:()=>({forward:5})},
+    adaptiveNutBrakingProfile:{brakingAt:()=>20}}
+  const nut={screwStartDistance:200,initialDistance:0,screwRevolutionsPerSecond:1,
+    threadLayout:{flightsAt:()=>1},grapplerStateAt:(...args)=>{
+      calls.push(args);return {grapplerPoses:[{attached:args[4]}]}
+    }}
+  const preparing=productionGrapplerLoadAt(params,launcher,nut,0)
+  near(preparing.forwardForce,0)
+  near(calls[0][0],200)
+  assert.ok(preparing.poseSpeed>preparing.state.v)
+  assert.equal(preparing.poses.grapplerPoses[0].attached,false)
+  const driving=productionGrapplerLoadAt(params,launcher,nut,3)
+  assert.ok(driving.forwardForce>0)
+  assert.equal(driving.poses.grapplerPoses[0].attached,true)
+  near(productionGrapplerLoadAt(params,launcher,nut,12).forwardForce,0)
 })

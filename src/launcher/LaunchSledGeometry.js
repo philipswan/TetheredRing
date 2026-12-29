@@ -1,10 +1,11 @@
-import { separateNutRecovery } from './separateNutRecovery.js'
+import { separateNutRecovery,upperRailOffset } from './separateNutRecovery.js'
 import * as THREE from 'three'
+import {FIN_TIP_RADIUS_FACTOR,FIN_THICKNESS_FACTOR} from './launchVehicleFins.js'
 import { launchBodyColors, launchTrainOffsets } from './launchAssemblyLayout.js'
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Coordinates relative to the sled body; x=sideways, y=forwards, z=up, in metres.
-export function launchSledLayout(params) {
+export function launchSledLayout(params,{overhead=separateNutRecovery(params)}={}) {
   const p = key => params[key].value
   const sx = p('launchSystemRightwardScaleFactor'), sz = p('launchSystemUpwardScaleFactor')
   const vehicleScale = p('launchVehicleScaleFactor')
@@ -13,8 +14,9 @@ export function launchSledLayout(params) {
   const vehicleX = p('launchVehicleSidewaysOffset') / sx - p('launchSledSidewaysOffset')
   const vehicleZ = p('launchVehicleUpwardsOffset') / sz - bodyZ
   const railX = -p('launchSledSidewaysOffset')
-  const railTop = (p('launchRailUpwardsOffset') + p('launcherMassDriverRailHeight') / 2) / sz - bodyZ
-  const railBottom = (p('launchRailUpwardsOffset') - p('launcherMassDriverRailHeight') / 2) / sz - bodyZ
+  const railOffset=overhead?2*p('launchVehicleUpwardsOffset')-upperRailOffset(params):p('launchRailUpwardsOffset')
+  const railTop = (railOffset + p('launcherMassDriverRailHeight') / 2) / sz - bodyZ
+  const railBottom = (railOffset - p('launcherMassDriverRailHeight') / 2) / sz - bodyZ
   const thickness = p('launchSledHeight')
   const clearance = Math.min(0.025, thickness / 8)
   const railHalfWidth = p('launcherMassDriverRailWidth') / (2 * sx)
@@ -23,9 +25,10 @@ export function launchSledLayout(params) {
   return { length: p('launchVehicleBodyLength') * vehicleScale * 1.75,
     aft: launchTrainOffsets(params).sledAft,
     thickness, clearance, vehicleRadius, vehicleX, vehicleZ, railX, railTop, railBottom, railHalfWidth,
+    finSlot:overhead?{halfWidth:vehicleRadius*FIN_THICKNESS_FACTOR/2+clearance,floor:vehicleZ-vehicleRadius*FIN_TIP_RADIUS_FACTOR-clearance}:null,
     // The original renderer narrowed the OBJ to 60%, giving a 1.968 m body.
     halfWidth: Math.max(p('launchSledWidth') / 2, vehicleRadius * 0.82, railHalfWidth + clearance + thickness),
-    top, bottom, centreZ: separateNutRecovery(params) ? 2 * vehicleZ - (top + bottom) / 2 : (top + bottom) / 2 }
+    top, bottom, centreZ: overhead ? 2 * vehicleZ - (top + bottom) / 2 : (top + bottom) / 2 }
 }
 
 // Measured transverse construction sections of LaunchSled.obj, in metres.
@@ -112,9 +115,17 @@ function railWrappingSledSection(d) {
   const notchHalf = Math.min(d.halfWidth,hullRadius*0.85)
   const saddle = x => d.flatTop ? d.top : d.vehicleZ-Math.sqrt(hullRadius*hullRadius-Math.min(Math.abs(x),notchHalf)**2)
   const points = [new THREE.Vector2(d.vehicleX-d.halfWidth,saddle(-d.halfWidth))]
-  for (let i = 0; i <= 48; i++) {
-    const x = notchHalf*(2*i/48-1)
-    points.push(new THREE.Vector2(d.vehicleX+x,saddle(x)))
+  const finSlot=d.flatTop?null:d.finSlot
+  const xs=Array.from({length:49},(_,i)=>notchHalf*(2*i/48-1))
+  if(finSlot)xs.push(-finSlot.halfWidth,finSlot.halfWidth)
+  for(const x of [...new Set(xs)].sort((a,b)=>a-b)){
+    const z=saddle(x)
+    if(!finSlot||Math.abs(x)>finSlot.halfWidth)points.push(new THREE.Vector2(d.vehicleX+x,z))
+    else {
+      if(x===-finSlot.halfWidth)points.push(new THREE.Vector2(d.vehicleX+x,z))
+      points.push(new THREE.Vector2(d.vehicleX+x,finSlot.floor))
+      if(x===finSlot.halfWidth)points.push(new THREE.Vector2(d.vehicleX+x,z))
+    }
   }
   points.push(new THREE.Vector2(d.vehicleX+d.halfWidth,saddle(d.halfWidth)))
   const topCount = points.length

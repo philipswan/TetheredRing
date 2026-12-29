@@ -346,6 +346,22 @@ test('crew checkbox rebuilds the pooled vehicle and restores the opaque hull whe
   }
 })
 
+
+test('overhead sled retains the original top-fin orientation',()=>{
+  const p=createParameterDefinitions()
+  p.launcherArchitecture.value=0
+  const original=createLaunchVehicleGeometry(p);original.computeBoundingBox()
+  p.launcherArchitecture.value=1
+  const overhead=createLaunchVehicleGeometry(p);overhead.computeBoundingBox()
+  const radius=p.launchVehicleRadius.value
+  assert.ok(Math.abs(original.boundingBox.max.z-1.5*radius)<1e-6)
+  assert.ok(Math.abs(overhead.boundingBox.max.z-1.5*radius)<1e-6)
+  assert.equal(overhead.boundingBox.min.z,original.boundingBox.min.z)
+  assert.ok(original.boundingBox.max.y===overhead.boundingBox.max.y)
+  original.dispose();overhead.dispose()
+})
+
+
 test('default acceleration capsules contain every vertex of the real male and female crew assets',async t=>{
   const loader=new GLTFLoader(),figures={}
   for(const sex of ['male','female']){

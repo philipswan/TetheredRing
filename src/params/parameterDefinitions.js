@@ -229,7 +229,10 @@ export function createParameterDefinitions() {
   launcherMaxEyesOutAcceleration: {value: 50, units: 'm*s-2', autoMap: true, min: 10, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherRampTurningRadius: {value: 5000, units: 'm', autoMap: true, min: 10, max: 1000000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherArchitecture: {value: 0, units: '', autoMap: true, label: 'Launcher architecture', options: {'Shared rail': 0, 'Overhead sled / separate nut recovery': 1}, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Launcher'}, // 0: shared rail, 1: overhead sled / separate nut recovery
-  launcherRampTubeRadiusFactor: {value: 0.7, label: 'Ramp branch radius / nominal', units: '', autoMap: true, min: 0.5, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherTunnelClearance: {value: 0.5, label: 'Tunnel clearance past hardware and ribs', units: 'm', autoMap: true, min: 0, max: 5, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherUpperSledTubeClearance: {value: 0.25, label: 'Upper sled clearance past tube ribs', units: 'm', autoMap: true, min: 0, max: 2, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherRampTubeClearance: {value: 0.25, label: 'Ramp tube clearance past train and ribs', units: 'm', autoMap: true, min: 0, max: 5, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherRampTubeRadiusFactor: {value: 0.5, label: 'Minimum ramp branch radius / nominal', units: '', autoMap: true, min: 0.5, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherRampDesignMode: {value: 0, units: '', autoMap: true, min: 0, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherLocationMode: {value: 0, units: '', autoMap: true, min: 0, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherRampEndLatitude: {value: 25.9967, units: 'degrees', autoMap: true, min: -90, max: 90, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -291,7 +294,7 @@ export function createParameterDefinitions() {
   launchSystemUpwardScaleFactor: {value: 1, units: '', autoMap: true, min: 0.1, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'},
   launchSystemRightwardScaleFactor: {value: 1, units: '', autoMap: true, min: 0.1, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleSidewaysOffset: {value: 0, units: 'm', autoMap: true, min: -20, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
-  launchVehicleUpwardsOffset: {value: 0.5, units: 'm', autoMap: true, min: -20, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
+  launchVehicleUpwardsOffset: {value: 0, units: 'm', autoMap: true, min: -20, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleForwardsOffset: {value: 23, units: 'm', hidden: true, autoMap: false, min: -20, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleRadius: {value: 1.2, units: 'm', autoMap: true, min: .1, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
   launchVehicleBodyLength: {value: 10, units: 'm', autoMap: true, min: .1, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -332,11 +335,12 @@ export function createParameterDefinitions() {
   launcherMassDriverRailHeight: {value: 0.25, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverRailMaterialDensity: {value: 7930, units: "kg/m3", autoMap: true, min: 0, max: 20000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverRailMaterialCost: {value: 1, units: "USD/kg", autoMap: true, min: 0, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
-  launchRailUpwardsOffset: {value: -2.0, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
+  launchRailUpwardsOffset: {value: -2.5, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   numVirtualMassDriverRails: {value: 256, units: "", autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverBracketWidth: {value: 2.0, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverBracketHeight: {  value: 0.3, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverBracketRibWidth: {value: 0.25, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMassDriverBracketFilletRadius: {value: 0.05, units: 'm', autoMap: true, min: 0, max: 0.1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverBracketNumModels: {value: 32, units: "", autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverNumScrews: {value: 2, units: "", autoMap: true, min: 0, max: 4, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverNumFlightsContactedPerScrew: {value: 2, units: "", autoMap: true, min: 0, max: 4, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -351,7 +355,7 @@ export function createParameterDefinitions() {
   // "RoughLength" should be interpreted as "RoughSpacing", or the distance from the start of one screw to the start of the next
   launcherMassDriverScrewRoughLength: {value: 5, units: "", autoMap: true, min: 0, max: 10000, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewSidewaysOffset: {value: 3, units: "m", autoMap: true, min: -100, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
-  launcherMassDriverScrewUpwardsOffset: {value: 0.5, units: "m", autoMap: true, min: -100, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMassDriverScrewUpwardsOffset: {value: 0, units: "m", autoMap: true, min: -100, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewRevolutionsPerSecond: {value: 169, units: "", autoMap: true, min: 0, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewBracketThickness: {value: 0.05, units: "m", autoMap: true, min: 0, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewBracketDensity: {value: 7850, units: "kg/m3", autoMap: true, min: 0, max: 20000, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -376,7 +380,10 @@ export function createParameterDefinitions() {
   launcherMassDriverFlywheelEngineeringFactor: {value: 1.5, units: "", autoMap: true, min: 0, max: 10, onChange: 'updateLauncher', folder: 'Launcher'},
 
   // Assuming Concrete with a stainless steel outer liner for the ,assdriver tube
-  launcherMassDriverTubeInnerRadius: {value: 4.5, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
+  bracketEngineeringSite: {value: 'hawaii', units: '', autoMap: true, hidden: true},
+  bracketEngineeringDestination: {value: 'auto', units: '', autoMap: true, hidden: true},
+  launcherAutoSizeGroundTube: {value: true, units: '', autoMap: true, label: 'Fit ground tubes to train clearance', onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMassDriverTubeInnerRadius: {value: 4.5, units: 'm', label: 'Ground tube inner radius (manual)', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
   exagerateNonElevatedTubeFactor: {value: 1, units: '', autoMap: true, min: 1, max: 10, onChange: 'updateLauncher', folder: 'Launcher'},
   // Where the tube is under the sea it is buoyant, held down by cables to the sea floor in inverted Vs (to resist currents).
   launcherSuspensionTetherSpacing: {value: 5000, units: 'm', autoMap: true, min: 100, max: 5000, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -389,8 +396,22 @@ export function createParameterDefinitions() {
   launcherStabilizationAttachmentSpacing: {value: 1000/64, units: 'm', autoMap: true, min: 1, max: 500, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherStabilizationTetherRadius: {value: 0.05, units: 'm', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherStabilizationCatenary: {value: 2, units: '', autoMap: true, min: 0.3, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},   // catenary constant of each tether as a multiple of its length (larger = straighter)
-  launcherMassDriverMooringSpacing: {value: 1000, units: 'm', autoMap: true, min: 20, max: 5000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMooringMaterial: {value: 'carbonFiber', units: '', autoMap: true, options: {CarbonFiber: 'carbonFiber', DM20: 'dm20'}, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherSubmergedTubeSteelVolumeFraction: {value: 0.02, units: '', autoMap: true, min: 0, max: 0.2, onChange: 'updateLauncher', folder: 'Launcher'}, // User specified 2% steel by volume.
+  launcherSubmergedTubeMassRatio: {value: 0.95, units: '', autoMap: true, min: 0, max: 0.99, onChange: 'updateLauncher', folder: 'Launcher'}, // Loaded tube plus train mass / displaced seawater mass, using the final outer shape.
+  launcherMooringDM20Density: {value: 970, units: 'kg/m3', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMooringDM20Strength: {value: 1301416666.6666667, units: 'Pa', autoMap: true, min: 1e6, max: 5e9, onChange: 'updateLauncher', folder: 'Launcher'}, // Marlow minimum spliced strength / fibre area
+  launcherMooringDM20Price: {value: 55, units: 'USD/kg', autoMap: true, min: 0, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'}, // User-approved project price, no markup
+  launcherMooringAnchorType: {value: 'SEPLA', options: ['gravity anchor','concrete screw','SEPLA'], autoMap: true, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherSEPLASoilShearStrength: {value: 10000, units: 'Pa', autoMap: true, min: 1, max: 1e7, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherSEPLASteelYieldStrength: {value: 250e6, units: 'Pa', autoMap: true, min: 1e6, max: 1e9, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherSEPLACorrosionAllowance: {value: 0, units: 'm', autoMap: true, min: 0, max: .1, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherAnchorFrictionCoefficient: {value: 0.5, units: '', autoMap: true, min: 0.01, max: 2, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherAnchorPulloutResistance: {value: 90000, units: 'Pa', autoMap: true, min: 0, max: 1e7, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherAnchorLateralBearingResistance: {value: 30000, units: 'Pa', autoMap: true, min: 0, max: 1e7, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMooringEngineeringFactor: {value: 2, units: '', autoMap: true, min: 1, max: 10, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMooringSpanPerCableLength: {value: 0.25, units: '', autoMap: true, min: 0.01, max: 0.5, onChange: 'updateLauncher', folder: 'Launcher'}, // Ring-like fan width / local main cable length.
+  launcherMassDriverMooringSpacing: {value: 1000, units: 'm', autoMap: true, min: 20, max: 5000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverMooringCableRadius: {value: 0.1, units: 'm', autoMap: true, min: 0.01, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverMooringSpread: {value: 1, units: '', autoMap: true, min: 0, max: 3, onChange: 'updateLauncher', folder: 'Launcher'},   // sideways distance of each anchor per metre of depth below the tube (1 = 45 degree legs)
   launcherMassDriverMooringForkLevels: {value: 4, units: '', autoMap: true, min: 0, max: 8, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},   // times each mooring leg forks on its way up (like the ring's tethers): it holds the tube at 2^levels points spread over the mooring spacing
@@ -405,6 +426,14 @@ export function createParameterDefinitions() {
   launcherEvacuatedTubeNumModels: {value:32, units: "", autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMarkerRadius: {value: 50, units: "m", autoMap: true, min: 1, max: 10000, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
 
+  launcherTerrainSampleSpacing: {value: 100, units: 'm', autoMap: true, min: 10, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherTrussWidthHeightRatio: {value:.15,units:'',autoMap:true,min:.05,max:.5,onChange:'updateLauncher',folder:'Launcher'},
+  launcherTrussSteelYieldStrength: {value:250e6,units:'Pa',autoMap:true,min:1e6,max:2e9,onChange:'updateLauncher',folder:'Launcher'},
+  launcherTrussSteelElasticModulus: {value:200e9,units:'Pa',autoMap:true,min:1e9,max:1e12,onChange:'updateLauncher',folder:'Launcher'},
+  launcherTrussEngineeringFactor: {value:2,units:'',autoMap:true,min:1,max:10,onChange:'updateLauncher',folder:'Launcher'},
+  launcherTrussMemberWallFraction: {value:.02,units:'',autoMap:true,min:.005,max:.2,onChange:'updateLauncher',folder:'Launcher'},
+  launcherTrussMinimumMemberDiameter: {value:.05,units:'m',autoMap:true,min:.01,max:1,onChange:'updateLauncher',folder:'Launcher'},
+  launcherTubeSupportSpacing: {value: 50, units: 'm', autoMap: true, min: 5, max: 500, onChange: 'updateLauncher', folder: 'Launcher'},
   elevatedEvacuatedTubeInnerRadius: {value: 4.5, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
   elevatedEvacuatedTubeThickness: {value: 0.002, units: 'm', autoMap: true, min: 1, max: 2000, onChange: 'updateLauncher', folder: 'Launcher'},
 
@@ -425,7 +454,7 @@ export function createParameterDefinitions() {
   launchSledBodyLength: {value: 10, units: 'm', hidden: true, autoMap: false, min: .1, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   launchSledAirgapWidth: {value: 0.48, units: 'm', autoMap: true, min: .001, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launchSledSidewaysOffset: {value: 0, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
-  launchSledUpwardsOffset: {value: 0.5, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
+  launchSledUpwardsOffset: {value: 0, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   // Legacy saved-view field. Procedural sled placement follows vehicle tail/nut clearance.
   launchSledForwardsOffset: {value: 13, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   launchSledStopClearance: {value: 50, units: 'm', autoMap: true, min: 0, max: 10000, onChange: 'updateLauncher', folder: 'Launcher'},  // between the front of the stopped sled and the exit airlock's doors
@@ -441,7 +470,7 @@ export function createParameterDefinitions() {
   adaptiveNutBodyLength: {value: 20, units: 'm', autoMap: true, min: .1, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutGrapplerLength: {value: 20, units: 'm', autoMap: true, min: .1, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutSidewaysOffset: {value: 0, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
-  adaptiveNutUpwardsOffset: {value: 0.5, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
+  adaptiveNutUpwardsOffset: {value: 0, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutForwardsOffset: {value: -3, units: 'm', autoMap: true, min: -200, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutScaleFactor: {value: 1, units: '', autoMap: true, min: 0.1, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'},
   numVirtualAdaptiveNuts: {value: 1, units: '', autoMap: true, min: 0, max: 3600, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -566,9 +595,9 @@ export function createParameterDefinitions() {
   solarPanelWidth: {value: 10, units: "m", autoMap: true, min: 0, max: 10, onChange: 'adjustRingDesign', folder: 'Engineering'},
 
   // Material Parameters - Tethers
-  tetherFiberDensityCarbonFiber: {value: 1790, units: "kg*m-3", autoMap: false, min: 10, max: 20000, onChange: 'adjustRingDesign', folder: 'Materials'},        // Toray1100GC, https://www.youtube.com/watch?v=yNsjVEm_9TI&t=129s
-  tetherFiberTensileStrengthCarbonFiber: {value: 7000, units: "MPa", autoMap: false, min: 10, max: 100000, onChange: 'adjustRingDesign', folder: 'Materials'},   // Toray1100GC, https://www.youtube.com/watch?v=yNsjVEm_9TI&t=129s
-  tetherFiberCostCarbonFiber: {value: 22, units: "USD/kg", autoMap: false, min: .01, max: 1000, onChange: 'adjustRingDesign', folder: 'Materials'},           // Note: Probably not accurate for Toray1100GC
+  tetherFiberDensityCarbonFiber: {value: 1790, units: "kg*m-3", autoMap: true, min: 10, max: 20000, onChange: 'adjustRingDesign', folder: 'Materials'},        // Toray1100GC, https://www.youtube.com/watch?v=yNsjVEm_9TI&t=129s
+  tetherFiberTensileStrengthCarbonFiber: {value: 7000, units: "MPa", autoMap: true, min: 10, max: 100000, onChange: 'adjustRingDesign', folder: 'Materials'},   // Toray1100GC, https://www.youtube.com/watch?v=yNsjVEm_9TI&t=129s
+  tetherFiberCostCarbonFiber: {value: 22, units: "USD/kg", autoMap: true, min: .01, max: 1000, onChange: 'adjustRingDesign', folder: 'Materials'},           // Note: Probably not accurate for Toray1100GC
   tetherFiberDensityGraphene: {value: 2090, units: "kg*m-3", autoMap: false, min: 10, max: 20000, onChange: 'adjustRingDesign', folder: 'Materials'},        // 
   tetherFiberTensileStrengthGraphene: {value: 130500, units: "MPa", autoMap: false, min: 10, max: 100000, onChange: 'adjustRingDesign', folder: 'Materials'},   // 
   tetherFiberCostGraphene: {value: 220, units: "USD/kg", autoMap: false, min: .01, max: 1000, onChange: 'adjustRingDesign', folder: 'Materials'},           // 

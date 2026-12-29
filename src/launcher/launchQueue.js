@@ -39,6 +39,8 @@ export function launchQueueInfrastructure(params, entranceCurve) {
     const nutAft = adaptiveNutBodyEnvelope(params).aft * p('launchSystemForwardScaleFactor')
     const displayedAft = pivot + (nutAft - pivot) * launcherVisualScales(params).length
     layout.tubeLength = Math.max(layout.tubeLength, Math.max(0,layout.count-1)*layout.displaySpacing - displayedAft + 10)
+    const displayedFront=pivot+(layout.front-pivot)*launcherVisualScales(params).length
+    layout.terminalForward=-Math.max(0,layout.count-1)*layout.displaySpacing+displayedFront+10
   }
   if (!(layout.tubeLength > 0)) return null
   const origin = entranceCurve.getPointAt(0)

@@ -121,7 +121,7 @@ test('engaged pads contact the actual screw triangles within 0.05 mm after mirro
   const entryTime = (p('launcherMassDriver2InitialVelocity') - p('launcherMassDriver1InitialVelocity')) /
     p('launchVehicleMassDriverForwardAcceleration')
   for (const time of [entryTime + 0.2, motion.horizontalTime / 3, motion.horizontalTime - 1,
-    (motion.brakingStartTime + motion.screwEndTime) / 2, motion.screwEndTime - 0.5]) {
+    (motion.brakingStartTime + motion.screwEndTime) / 2, motion.screwEndTime - 1]) {
     const sample = attachedSample(time), result = make(sample)
     try {
       assert.equal(sample.pose.lift, 0)

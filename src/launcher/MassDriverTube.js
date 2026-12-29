@@ -1,3 +1,5 @@
+import {reinforcedConcreteSection} from './submergedTubeWall.js'
+import {createTubeWallGeometry} from './tubeWallGeometry.js'
 import { createForkTubeGeometry } from './forkTubeGeometry.js'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -133,9 +135,13 @@ export class massDriverTubeModel {
     //this.massDriverTubeMaterial1 = new THREE.MeshPhongMaterial( {side: THREE.FrontSide, color: 0x7fffff, transparent: true, opacity: 1, shininess: 0.5} )
     
     // The wall: clear, with a faint surface (see tubeWallLook.js).
-    this.massDriverTubeMaterial1 = withTubeWallLook(new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, transparent: true, opacity: this.opacity, shininess: 0.5} ))
+    this.massDriverTubeMaterial1 = withTubeWallLook(new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, transparent: true, depthWrite: false, opacity: this.opacity, shininess: 0.5} ))
     //this.massDriverTubeMaterial1 = new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, shininess: 0.5} )
 
+    this.concreteWallMaterial=withTubeWallLook(new THREE.MeshPhongMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,color:0xaeb7ba,opacity:1-Math.sqrt(1-this.opacity),shininess:0.5}))
+    this.concreteWallMaterial.userData.shared=true
+    this.concreteWallRimMaterial=new THREE.MeshPhongMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,color:0xd4d9dc,opacity:Math.max(.15,2*this.opacity),shininess:0.5})
+    this.concreteWallRimMaterial.userData.shared=true
     this.massDriverTubeMaterial2 = new THREE.MeshPhongMaterial( { side: THREE.DoubleSide, transparent: true, opacity: 0.5, shininess: 0.5, color: 0x000000} )
     this.massDriverTubeMaterial3 = new THREE.MeshPhongMaterial( { side: THREE.FrontSide, shininess: 0.5} )
     this.massDriverTubeMaterial4 = new THREE.MeshPhongMaterial( { side: THREE.FrontSide, transparent: true, opacity: 0.5, shininess: 0.5} )
@@ -204,7 +210,10 @@ export class massDriverTubeModel {
   }
 
   update(dParamWithUnits) {
+    this.wallParams=dParamWithUnits
     this.opacity = Math.max(0, Math.min(1, dParamWithUnits.launcherTubeOpacity?.value ?? 0.15))
+    if(this.concreteWallMaterial)this.concreteWallMaterial.opacity=1-Math.sqrt(1-this.opacity)
+    if(this.concreteWallRimMaterial)this.concreteWallRimMaterial.opacity=Math.min(1,Math.max(.15,2*this.opacity))
     if (this.massDriverTubeMaterial1) this.massDriverTubeMaterial1.opacity = this.opacity
     if (this.massDriverTubeMaterial5) this.massDriverTubeMaterial5.opacity = Math.min(1,0.5*this.opacity/0.15)
     this.massDriverTubeSegments = dParamWithUnits['numVirtualMassDriverTubes'].value
@@ -221,6 +230,11 @@ export class massDriverTubeModel {
   }
   
   createModel(curve, segmentIndex) {
+    // The staged train inside its terminal needs rails, not a second tube
+    // passing through the terminal hull. Keep the independent rail path intact.
+    const tubeStart=(curve.tubeStartDistance??0)/curve.getLength()
+    if((segmentIndex+1)/this.massDriverTubeSegments<=tubeStart)return new THREE.Group()
+
 
     this.updateLiftFanParts()   // (if the radius has changed)
     let modelLengthSegments    // This model, which is a segment of the whole mass driver, is itself divided into this many lengthwise segments
@@ -273,29 +287,33 @@ export class massDriverTubeModel {
     }
 
     const massDriverSegmentCurve = new CatmullRomSuperCurve3(tubePoints)
-    let massDriverTubeGeometry, massDriverTubeMaterial
+    let massDriverTubeGeometry, massDriverTubeMaterial,wallStations
     // const lodEnabled = false
     // if (!lodEnabled) {
       massDriverTubeGeometry = addTubeCoordinates(new THREE.TubeGeometry(massDriverSegmentCurve, modelLengthSegments, this.radius * exagerateTubeFactor, modelRadialSegments, false), tubeSegmentLength)
       if (curve.tubeProfileAt) {
         massDriverTubeGeometry.dispose()
-        const a = segmentIndex / this.massDriverTubeSegments, b = (segmentIndex + 1) / this.massDriverTubeSegments
+        const a = Math.max(tubeStart,segmentIndex / this.massDriverTubeSegments), b = (segmentIndex + 1) / this.massDriverTubeSegments
         const fractions = Array.from({length:modelLengthSegments+1}, (_,i)=>a+(b-a)*i/modelLengthSegments)
+        if(curve.tubeOutlet)for(let i=0;i<=16;i++) {
+          const u=(curve.tubeOutlet.start+(curve.tubeOutlet.end-curve.tubeOutlet.start)*i/16)/curve.getLength()
+          if(u>a&&u<b)fractions.push(u)
+        }
         const rampStart = curve.superCurves.slice(0, curve.superCurves.findIndex(c=>c.name==='launchRampCurve1')).reduce((sum,c)=>sum+c.getLength(),0)
         // Preserve the short transition exactly, even when a display chunk spans kilometres.
-        for(let i=0;i<=64;i++) {
+        for(let i=0;curve.tubeFork&&i<=64;i++) {
           const u=(rampStart+curve.tubeFork.start+(curve.tubeFork.end-curve.tubeFork.start)*i/64)/curve.getLength()
           if(u>a&&u<b) fractions.push(u)
         }
-        const splitU=(rampStart+curve.tubeFork.end)/curve.getLength()
-        for(const distance of [curve.tubeFork.end,curve.tubeFork.end+10*curve.tubeFork.radius]) {
+        const splitU=curve.tubeFork?(rampStart+curve.tubeFork.end)/curve.getLength():-1
+        for(const distance of (curve.tubeFork?[curve.tubeFork.end,curve.tubeFork.end+10*curve.tubeFork.radius]:[])) {
           const u=(rampStart+distance)/curve.getLength()
           if(u>a&&u<b) fractions.push(u)
         }
         const stations=[]
         for(const u of [...new Set(fractions)].sort((x,y)=>x-y)) {
           const station=curve.tubeProfileAt(u)
-          const common=u<=splitU&&u>=(rampStart+curve.tubeFork.start)/curve.getLength()
+          const common=!!curve.tubeFork&&u<=splitU&&u>=(rampStart+curve.tubeFork.start)/curve.getLength()
           const atSplit=Math.abs(u-splitU)<1e-12
           const profile=atSplit?curve.tubeFork.at(curve.tubeFork.end):station
           const forward=common?curve.tubeFork.at(Math.min(curve.tubeFork.end,(u*curve.getLength()-rampStart)+0.1)).centre
@@ -305,6 +323,7 @@ export class massDriverTubeModel {
           if(atSplit) stations.push({centre:curve.getPointAt(u),radius:curve.tubeFork.radius,up:curve.getNormalAt(u),
             forward:curve.getTangentAt(u),along:(u-a)/(b-a),breakBefore:true})
         }
+        wallStations=stations
         massDriverTubeGeometry=addTubeCoordinates(createForkTubeGeometry(stations,{
           origin:refPoint,orientation,scale:exagerateTubeFactor
         }),tubeSegmentLength)
@@ -328,6 +347,26 @@ export class massDriverTubeModel {
     // Hack for Hawaii clip
     //aboveGround = (segmentIndex<=211 || segmentIndex>228)  // That is, not in a tunnel
     //const tubeMesh = new THREE.Mesh(massDriverTubeGeometry, (!aboveGround) ? this.massDriverTubeMaterial1 : this.massDriverTubeMaterial2)
+    if(!aboveGround&&this.ellipsoid) {
+      wallStations??=Array.from({length:modelLengthSegments+1},(_,i)=>{
+        const u=(segmentIndex+i/modelLengthSegments)/this.massDriverTubeSegments
+        return {centre:curve.getPointAt(u),radius:this.radius,up:curve.getNormalAt(u),forward:curve.getTangentAt(u),along:i/modelLengthSegments}
+      })
+      for(const station of wallStations) {
+        const geo=ecefToGeodetic(station.centre.x,station.centre.y,station.centre.z,this.ellipsoid)
+        const relevant=curve.findRelevantCurveAt((segmentIndex+(station.along??0))/this.massDriverTubeSegments)
+        const section=relevant.relevantCurve.name.startsWith('launchRampCurve')?'ramp':'massDriver'
+        const distance=(segmentIndex+(station.along??0))/this.massDriverTubeSegments*curve.getLength()-relevant.relevantCurveStartPosition
+        const sharedTrain=section==='ramp'&&!!curve.tubeFork&&distance<curve.tubeFork.end
+        const wall=this.wallSectionAt(station.centre,station.radius,station.separation??0,station.pinch??0,section,sharedTrain)
+        station.outerRadius=geo.alt<0?wall.outerRadius:station.radius
+      }
+      if(wallStations.some(s=>s.outerRadius>s.radius)) {
+        massDriverTubeGeometry.dispose()
+        massDriverTubeGeometry=addTubeCoordinates(createTubeWallGeometry(wallStations,{origin:refPoint,orientation,scale:exagerateTubeFactor}),tubeSegmentLength)
+        massDriverTubeMaterial=[this.concreteWallMaterial,this.concreteWallMaterial,this.concreteWallRimMaterial]
+      }
+    }
     const tubeMesh = new THREE.Mesh(massDriverTubeGeometry, massDriverTubeMaterial)
     tubeMesh.name = "massDriverTubeSegment"
     tubeMesh.userData.calloutSection = aboveGround ? 'tube' : res.relevantCurve.name.startsWith('launchRampCurve') ? 'ramp' : 'acceleration'
@@ -362,11 +401,19 @@ export class massDriverTubeModel {
     return massDriverTubeMesh
   }
 
-  // Mooring cables for the part of this segment that is under the sea (the tube's centre below sea
-  // level): a mooring every mooringSpacing metres along the whole tube, half a spacing in from its start
-  // (so the spacing does not depend on segment boundaries), each an inverted V of cables from anchors on the sea floor, each leg forking
-  // mooringForkLevels times on its way up to hold the bottom of the tube at 2^mooringForkLevels points
-  // spread evenly over the spacing. See MooringCables.js.
+  wallSectionAt(position,radius,separation=0,pinch=0,section='massDriver',sharedTrain=false) {
+    if(!this.ellipsoid||this.hasOcean===false)return {outerRadius:radius,thickness:0}
+    const p=this.wallParams,baseOuterRadius=radius+p.launcherMassDriverTubeWallThickness.value+p.launcherMassDriverTubeLinerThickness.value
+    const geo=ecefToGeodetic(position.x,position.y,position.z,this.ellipsoid)
+    const terrain=this.sampleTerrainHeight?.(geo.lat,geo.lon)?.heightMeters
+    const mass=(this.wallInstalledMass?.[section]??0)+p.evacuatedTubeInteriorPressure.value/(287.05*p.evacuatedTubeInteriorTemperature.value)*Math.PI*radius**2
+    if(geo.alt>=0||(Number.isFinite(terrain)&&terrain>=geo.alt-baseOuterRadius))return {outerRadius:radius,thickness:0}
+    return reinforcedConcreteSection(p,{radius,baseOuterRadius,altitude:geo.alt,installedMassPerMeter:mass,separation,pinch,sectionName:section,sharedTrain})
+  }
+
+  // Register nominal coverage spans independently of display segment boundaries.
+  // MooringCables subdivides these after sampling the local seabed: short legs
+  // get closer stations and fewer forks, using the engineering layout rule.
   createMooringCables(segmentGroup, curve, segmentIndex, refPoint, orientation, tubeRadius, tubeSegmentLength) {
     const totalLength = curve.getLength()
     const start = segmentIndex / this.massDriverTubeSegments * totalLength

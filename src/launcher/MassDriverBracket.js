@@ -1,17 +1,14 @@
+import {filletBracketShapes} from './bracketFillets.js'
 import * as THREE from 'three'
-import { LineSuperCurve3 } from '../curves/SuperCurves.js'
 import { ShapeUtils } from 'three'
-import { VirtualObject, parameterSignature } from './VirtualObject.js'
+import {capsuleContour} from './forkTubeGeometry.js'
+import {upperRailOffset} from './separateNutRecovery.js'
+const {ExtrudeGeometry}=THREE
 
 export class massDriverBracketModel {
-  // Each model along the mass driver curve is unique, since the pitch of the mass driver's drive thread changes along it's length
-  // so instead of dynamically allocating models from a pool of identical unallocated models, we need to create a unique model for each portion of the mass driver curve.
-  // We can't dynamically reallocate these models, since each model always has to be placed in the location that it was designed for.
-  // However, we can still hide and models, and also not update them, when they are too far from the camera to be visible.
   constructor(dParamWithUnits) {
 
     this.update(dParamWithUnits)
-    //this.massDriverBracketMaterial = new THREE.MeshPhongMaterial( {color: 0x71797E, transparent: true, opacity: 0.05})
     this.massDriverBracketMaterial = new THREE.MeshPhongMaterial( {color: 0x71797E})
 
   }
@@ -21,134 +18,150 @@ export class massDriverBracketModel {
     this.bracketThickness = dParamWithUnits['launcherMassDriverScrewBracketThickness'].value
     this.shape = this.createShape(dParamWithUnits)
     this.lowDetailShape = this.createShape(dParamWithUnits, 4)
-    this.railSupportShapes = this.createRailSupportShapes(dParamWithUnits)
-    this.lowDetailRailSupportShapes = this.createRailSupportShapes(dParamWithUnits, 4)
 
   }
 
-  // The bracket between screw segments. The model's origin is where virtualMassDriverBracket places it:
-  // the middle of a screw segment, less half a bracket (see addNewVirtualObjects), so the bracket, from
-  // half a segment back, fills the gap of one bracket thickness that the screws leave at the start of
-  // that segment. segmentSpacing: distance between screw segments. The model's forward is +y; the
-  // track's curvature over half a segment is far too small to matter.
+  // Mesh adapter for diagnostics that use the original segment/rail-relative
+  // placement. The production instancer uses the same geometry at tube centre.
   createModel(segmentSpacing, shape = this.shape) {
 
-    const tubePoints = [
-      new THREE.Vector3(0, -segmentSpacing / 2 - this.bracketThickness / 2, 0),
-      new THREE.Vector3(0, -segmentSpacing / 2 + this.bracketThickness / 2, 0),
-    ]
-    const upDirection = new THREE.Vector3(-1, 0, 0)
-    const massDriverSegmentCurve = new LineSuperCurve3(tubePoints[0], tubePoints[1], upDirection, upDirection)
-    const extrudeSettings = {
-        steps: 2,
-        depth: 1,
-        extrudePath: massDriverSegmentCurve
-    }
-    const massDriverBracketGeometry = new THREE.ExtrudeGeometry( shape, extrudeSettings )
+    const massDriverBracketGeometry = this.createGeometry(shape)
+    // The legacy virtual-object placement is rail-relative and half a segment aft.
+    massDriverBracketGeometry.translate(0, -segmentSpacing / 2, -shape.placementOffset)
     massDriverBracketGeometry.name = "massDriverBracketGeometry"
     const massDriverBracketMesh = new THREE.Mesh(massDriverBracketGeometry, this.massDriverBracketMaterial)
     massDriverBracketMesh.name = "massDriverBracket"
     return massDriverBracketMesh
   }
 
-  // arcSegments: segments per curved part of the outline (16 for full detail, fewer for distant brackets).
-  createShape(dParamWithUnits, arcSegments = 16) {
-
-    const railWidth = dParamWithUnits['launcherMassDriverRailWidth'].value
-    const railHeight = dParamWithUnits['launcherMassDriverRailHeight'].value
-    const railUpwardsOffset = dParamWithUnits['launchRailUpwardsOffset'].value //- dParamWithUnits['launchSledHeight'].value/2 //- dParamWithUnits['launcherMassDriverBracketHeight'].value/2
-    const screwSidewaysOffset = dParamWithUnits['launcherMassDriverScrewSidewaysOffset'].value
-    const screwUpwardsOffset = dParamWithUnits['launcherMassDriverScrewUpwardsOffset'].value
-    const shaftRadius = dParamWithUnits['launcherMassDriverScrewShaftOuterRadius'].value
-    const bracketHeight = dParamWithUnits['launcherMassDriverBracketHeight'].value
-    const ribWidth = dParamWithUnits['launcherMassDriverBracketRibWidth'].value
-    const tubeInnerRadius = dParamWithUnits['launcherMassDriverTubeInnerRadius'].value
-
-    const shape = new THREE.Shape()
-    // The bracket shape is centered on the middle of the rail (for now) so we need to subtract railUpwardsOffset from all the points
-    shape.moveTo( railWidth/4, -railHeight/2 )
-    // Create an arc length tubeInnerRadius - ribWidth, from x = railWidth/# to y = screwUpwardsOffset - bracketHeight/2
-    const innerRibRadius = tubeInnerRadius - ribWidth
-    const outerRibRadius = tubeInnerRadius
-    // Counter-clockwise from right side of the base of rail support to bottom of right screw support
-    const arc1StartAngle = -Math.acos(railWidth/4/innerRibRadius)
-    const arc1EndAngle = Math.asin((screwUpwardsOffset - bracketHeight/2)/innerRibRadius)
-    for (let i = 0; i<=arcSegments; i++) {
-      const a = arc1StartAngle + i*(arc1EndAngle-arc1StartAngle)/arcSegments
-      shape.lineTo( innerRibRadius*Math.cos(a), innerRibRadius*Math.sin(a)-railUpwardsOffset )
+  // The original wall arcs, screw-seat arcs and rail faces form one continuous
+  // cross-section. All families use this path; only the centres and mounts vary.
+  // Profiles use tube-centred coordinates. Placement belongs to the mesh caller.
+  createShape(params, arcSegments = 16, section = null) {
+    const p = key => params[key].value
+    if (!section) {
+      const separate = params.launcherArchitecture?.value === 1
+      section = {
+        radius: p('launcherMassDriverTubeInnerRadius'), rib: p('launcherMassDriverBracketRibWidth'),
+        railWidth: p('launcherMassDriverRailWidth'), railHeight: p('launcherMassDriverRailHeight'),
+        bearingWeb: p('launcherMassDriverBracketHeight'), filletRadius: p('launcherMassDriverBracketFilletRadius'),
+        placementOffset: p('launchRailUpwardsOffset'),
+        rails: [{point: [0, p('launchRailUpwardsOffset')], side: -1, kind: separate ? 'nut' : 'shared'}],
+        bearings: [-1, 1].map(sign => ({point: [sign * p('launcherMassDriverScrewSidewaysOffset'),
+          p('launcherMassDriverScrewUpwardsOffset')], radius: p('launcherMassDriverScrewShaftOuterRadius')})),
+      }
+      if (separate) section.rails.push({point: [0, upperRailOffset(params)], side: 1, kind: 'sled'})
     }
-    // Clockwise circle around the inside of the right screw
-    const screwShaft1StartAngle = -Math.asin(bracketHeight/2/shaftRadius)
-    const screwShaft1EndAngle = -Math.PI*2 + Math.asin(bracketHeight/2/shaftRadius)
-    for (let i = 0; i<=arcSegments; i++) {
-      const a = screwShaft1StartAngle + i*(screwShaft1EndAngle-screwShaft1StartAngle)/arcSegments
-      shape.lineTo( screwSidewaysOffset + Math.cos(a)*shaftRadius, screwUpwardsOffset-railUpwardsOffset + Math.sin(a)*shaftRadius )
+    const centres = section.centres ?? (section.separation > 0
+      ? [[0, -section.separation / 2], [0, section.separation / 2]] : [[0, 0]])
+    const separation = centres.length === 2 ? centres[1][1] - centres[0][1] : 0
+    section = {...section, centres, separation, rails: section.rails ?? [], bearings: section.bearings ?? []}
+    const {radius, rib, railWidth, railHeight, bearingWeb} = section
+    if (!(radius > rib && rib > 0) || centres.length < 1 || centres.length > 2 || separation < 0) {
+      throw new Error('Invalid bracket wall dimensions or tube centres.')
     }
-    // Clockwise circle around the inside of the tube to the left screw
-    const arc2StartAngle = Math.asin((screwUpwardsOffset + bracketHeight/2)/outerRibRadius)
-    const arc2EndAngle = -Math.PI - Math.asin((screwUpwardsOffset + bracketHeight/2)/outerRibRadius)
-    for (let i = 0; i<=64; i++) {
-      const a = arc2StartAngle + i*(arc2EndAngle-arc2StartAngle)/64
-      shape.lineTo( outerRibRadius*Math.cos(a), outerRibRadius*Math.sin(a)-railUpwardsOffset )
+    const innerRibRadius = radius - rib
+    const middle = centres.length === 2
+      ? [(centres[0][0] + centres[1][0]) / 2, (centres[0][1] + centres[1][1]) / 2] : centres[0]
+    // Screw brackets previously used 64 segments on each half of the wall.
+    // Rail-only rings used 64 around the full circle. Do not reduce either at LOD.
+    const wallSegments = section.bearings.length ? 128 : 64
+    const circle = (r, centre) => Array.from({length: wallSegments}, (_, i) => {
+      const a = i * Math.PI * 2 / wallSegments
+      return new THREE.Vector2(centre[0] + r * Math.cos(a), centre[1] + r * Math.sin(a))
+    })
+    const contour = r => capsuleContour(r, separation, 64, section.pinch ?? 0)
+      .slice(0, -1).map(([x, y]) => new THREE.Vector2(x + middle[0], y + middle[1]))
+    const split = separation >= 2 * radius
+    const outlines = split ? centres.map(c => circle(radius, c))
+      : [separation ? contour(radius) : circle(radius, centres[0])]
+    const openings = separation >= 2 * innerRibRadius ? centres.map(c => circle(innerRibRadius, c))
+      : [separation ? contour(innerRibRadius) : circle(innerRibRadius, centres[0])]
+    const cuts = openings.map(() => [])
+    const vector = a => new THREE.Vector2(...a)
+    const mounts = [], corners = []
+    // A mount replaces an interval of the INNER wall with its rail face or
+    // screw-seat arc. It is never a separate overlapping solid.
+    const attach = (points, outward) => {
+      const roots = [points[0], points.at(-1)].map(point => {
+        let hit = null
+        openings.forEach((loop, hole) => loop.forEach((a, edge) => {
+          const d = loop[(edge + 1) % loop.length].clone().sub(a), offset = a.clone().sub(point)
+          const cross = outward.cross(d)
+          if (Math.abs(cross) < 1e-12) return
+          const t = offset.cross(d) / cross, u = offset.cross(outward) / cross
+          if (t < -1e-9 || u < -1e-9 || u > 1 + 1e-9 || (hit && t >= hit.t)) return
+          hit = {hole, t, station: edge + Math.max(0, Math.min(1, u)), point: point.clone().addScaledVector(outward, t)}
+        }))
+        if (!hit) throw new Error('Bracket support does not meet the inner tube wall.')
+        return hit
+      })
+      const [start, end] = roots
+      if (start.hole !== end.hole) throw new Error('Bracket support crosses separate tube openings.')
+      const length = openings[start.hole].length
+      const from = start.station % length, to = end.station % length + (end.station % length < from ? length : 0)
+      if (to - from > length / 2) throw new Error('Bracket support faces away from its tube wall.')
+      cuts[start.hole].push({from, to, points: [start.point, ...points, end.point]})
+      corners.push(start.point, points[0], points.at(-1), end.point)
+      return roots.map(r => r.point.toArray())
     }
-    // Counter-clockwise circle around the inside of the left screw
-    const screwShaft2StartAngle = 3*Math.PI - Math.asin(bracketHeight/2/shaftRadius)
-    const screwShaft2EndAngle = Math.PI + Math.asin(bracketHeight/2/shaftRadius)
-    for (let i = 0; i<=arcSegments; i++) {
-      const a = screwShaft2StartAngle + i*(screwShaft2EndAngle-screwShaft2StartAngle)/arcSegments
-      shape.lineTo( -screwSidewaysOffset + Math.cos(a)*shaftRadius, screwUpwardsOffset-railUpwardsOffset + Math.sin(a)*shaftRadius )
+    for (const rail of section.rails) {
+      // Projected fork axes need not be unit length: their scale represents
+      // the oblique intersection of the rail with this bracket plane.
+      const normal = vector(rail.normal ?? [0, 1]), right = vector(rail.right ?? [1, 0])
+      const face = vector(rail.point).addScaledVector(normal, rail.side * railHeight / 2)
+      const points = [rail.side, -rail.side].map(sign => face.clone().addScaledVector(right, sign * railWidth / 4))
+      const wall = attach(points, normal.clone().multiplyScalar(rail.side))
+      mounts.push({kind: rail.kind, side: rail.side, face: face.toArray(), wall})
     }
-    // Counter-clockwise from bottom of right screw support to the left side of the rail support
-    const arc3StartAngle = -Math.PI - Math.asin((screwUpwardsOffset - bracketHeight/2) / innerRibRadius) 
-    const arc3EndAngle = -Math.PI + Math.acos(railWidth/4/innerRibRadius)
-    for (let i = 0; i<=arcSegments; i++) {
-      const a = arc3StartAngle + i*(arc3EndAngle-arc3StartAngle)/arcSegments
-      shape.lineTo( innerRibRadius*Math.cos(a), innerRibRadius*Math.sin(a)-railUpwardsOffset )
+    for (const bearing of section.bearings) {
+      const centre = vector(bearing.point), tubeCentre = centres[bearing.contour ?? 0]
+      const sign = Math.sign(centre.x - tubeCentre[0]) || 1
+      const right = vector(bearing.right ?? [1, 0]), normal = vector(bearing.normal ?? [0, 1])
+      const shaftRadius = bearing.radius, halfWeb = bearingWeb / 2
+      if (!(shaftRadius > halfWeb)) throw new Error('Bracket screw web must be narrower than the screw seat diameter.')
+      // Original clockwise screw-seat arc, mirrored for the left screw.
+      const angle = Math.asin(halfWeb / shaftRadius)
+      const startAngle = (sign > 0 ? 0 : Math.PI) - angle
+      const endAngle = startAngle - Math.PI * 2 + angle * 2
+      const points = []
+      for (let i = 0; i <= arcSegments; i++) {
+        const a = startAngle + i * (endAngle - startAngle) / arcSegments
+        points.push(centre.clone().addScaledVector(right, shaftRadius * Math.cos(a))
+          .addScaledVector(normal, shaftRadius * Math.sin(a)))
+      }
+      attach(points, right.clone().multiplyScalar(sign))
     }
-    shape.lineTo(-railWidth/4, -railHeight/2)
-    shape.lineTo(+railWidth/4, -railHeight/2)
-    return shape
+    const shapes = outlines.map(points => new THREE.Shape(points))
+    openings.forEach((loop, hole) => {
+      const length = loop.length
+      const intervals = cuts[hole].flatMap(c => [-length, 0, length].map(shift => ({from: c.from + shift, to: c.to + shift})))
+        .sort((a, b) => a.from - b.from)
+      for (let i = 1; i < intervals.length; i++) {
+        if (intervals[i].from < intervals[i - 1].to - 1e-8) throw new Error('Bracket support roots overlap.')
+      }
+      const events = loop.flatMap((point, station) => intervals.some(c => station >= c.from - 1e-8 && station <= c.to + 1e-8)
+        ? [] : [{station, points: [point]}])
+      events.push(...cuts[hole].map(c => ({station: c.from, points: c.points})))
+      const points = events.sort((a, b) => a.station - b.station).flatMap(e => e.points)
+      shapes[split ? hole : 0].holes.push(new THREE.Path(points.reverse()))
+    })
+    // Keep the established 50 mm fillets on circular screw brackets. Fork
+    // fillet clearances remain a separate engineering decision.
+    const filletRadius = section.bearings.length && centres.length === 1 ? (section.filletRadius ?? .05) : 0
+    const rounded = filletBracketShapes(shapes, filletRadius, corners)
+    const area = rounded.shapes.reduce((sum, shape) => sum + Math.abs(ShapeUtils.area(shape.getPoints(1)))
+      - shape.holes.reduce((a, h) => a + Math.abs(ShapeUtils.area(h.getPoints(1))), 0), 0)
+    return {...section, placementOffset: section.placementOffset ?? 0, shapes: rounded.shapes,
+      parts: rounded.shapes.map(s => s.getPoints(1).map(p => p.toArray())), mounts, fillets: rounded.fillets, area}
   }
 
-  // A tube-wall rib and pedestal under the rail. No screw positions or bearing radii enter this shape.
-  createRailSupportShapes(params, arcSegments = 16) {
-    const p = key => params[key].value
-    const radius = p('launcherMassDriverTubeInnerRadius')
-    const rib = p('launcherMassDriverBracketRibWidth')
-    const offset = p('launchRailUpwardsOffset')
-    const halfWidth = p('launcherMassDriverRailWidth') / 4
-    const top = -p('launcherMassDriverRailHeight') / 2
-    const ring = new THREE.Shape(), hole = new THREE.Path()
-    const segments = arcSegments * 4
-    for (let i = 0; i <= segments; i++) {
-      const angle = i * Math.PI * 2 / segments
-      const outer = [radius * Math.cos(angle), radius * Math.sin(angle) - offset]
-      const inner = [(radius - rib) * Math.cos(-angle), (radius - rib) * Math.sin(-angle) - offset]
-      if (i === 0) { ring.moveTo(...outer); hole.moveTo(...inner) }
-      else { ring.lineTo(...outer); hole.lineTo(...inner) }
-    }
-    ring.closePath(); hole.closePath(); ring.holes.push(hole)
-    // Embed the bottom of the pedestal halfway into the rib for a continuous connection.
-    const bottom = -Math.sqrt((radius - rib / 2) ** 2 - halfWidth ** 2) - offset
-    const pedestal = new THREE.Shape()
-    pedestal.moveTo(-halfWidth, top)
-    pedestal.lineTo(halfWidth, top)
-    pedestal.lineTo(halfWidth, bottom)
-    pedestal.lineTo(-halfWidth, bottom)
-    pedestal.closePath()
-    return [ring, pedestal]
+  createGeometry(profile,thickness=this.bracketThickness) {
+    return extrudeBracketProfile(profile,thickness)
   }
 
   genSpecs(dParamWithUnits, specs) {
-    const shape = this.createShape(dParamWithUnits)
-    const contour = []
-
-    contour.push(shape.curves[0].v1)
-    shape.curves.forEach(curve => {
-      contour.push(curve.v2)
-    })
-
-    const bracketArea = Math.abs(ShapeUtils.area(contour))
+    const bracketArea = this.createShape(dParamWithUnits).area
     console.log("bracketArea:", bracketArea)
     specs['massDriverBracketArea'] = {value: bracketArea, units: "m2"}
     const bracketThickness = dParamWithUnits['launcherMassDriverScrewBracketThickness'].value
@@ -160,89 +173,23 @@ export class massDriverBracketModel {
     const costOfMaterial = dParamWithUnits['launcherMassDriverScrewBracketMaterialCost'].value
     const bracketCost = bracketMass * costOfMaterial
     specs['massDriverBracketMaterialCost'] = {value: bracketCost, units: "USD"}
-    // contour.forEach(point => {
-    //   console.log(point.x, point.y)
-    // })
 
   }
 }
 
-export class virtualMassDriverBracket extends VirtualObject {
-  constructor(d, index) {
-    super()
-    this.d = d
-    this.index = index
+export function extrudeBracketProfile(profile,thickness) {
+  if(profile.shapes) {
+    const geometry=new ExtrudeGeometry(profile.shapes,{depth:thickness,steps:2,bevelEnabled:false})
+    geometry.rotateX(Math.PI/2)
+    geometry.translate(0,thickness/2,0)
+    geometry.computeBoundingSphere()
+    return geometry
   }
-
-  static unallocatedModels = []
-  static className = 'virtualMassDriverBrackets'
-  static modelsAreRecyleable = true
-  static highlightClass = 'massDriver'
-  static isDynamic = false
-
-  static signatureOf(dParamWithUnits) {
-    return parameterSignature(dParamWithUnits,
-      ['launcherMassDriverRail', 'launchRailUpwardsOffset', 'launcherMassDriverScrewSidewaysOffset', 'launcherMassDriverScrewUpwardsOffset',
-        'launcherMassDriverScrewShaftOuterRadius', 'launcherMassDriverBracket', 'launcherMassDriverTubeInnerRadius', 'launcherMassDriverScrewBracketThickness'])
-  }
-
-  static isTeardownRequired(dParamWithUnits, massDriverAccelerationScrewSegments) {
-    const newNumObjects = dParamWithUnits['showMassDriverBrackets'].value ? massDriverAccelerationScrewSegments : 0
-    return newNumObjects!==virtualMassDriverBracket.numObjects
-  }
-
-  static update(dParamWithUnits, massDriverAccelerationScrewSegments, accelerationScrewLength, versionNumber) {
-    virtualMassDriverBracket.numObjects = dParamWithUnits['showMassDriverBrackets'].value ? massDriverAccelerationScrewSegments : 0
-    virtualMassDriverBracket.halfBracketThickness = (accelerationScrewLength > 0) ? dParamWithUnits['launcherMassDriverScrewBracketThickness'].value / 2 / accelerationScrewLength : 0
-    virtualMassDriverBracket.isVisible = dParamWithUnits['showMassDriverBrackets'].value
-    virtualMassDriverBracket.upwardsOffset = dParamWithUnits['launchRailUpwardsOffset'].value
-    virtualMassDriverBracket.isDynamic = false
-    virtualMassDriverBracket.hasChanged = true
-    virtualMassDriverBracket.versionNumber = versionNumber
-  }
-
-  static addNewVirtualObjects(refFrames) {
-    virtualMassDriverBracket.addEvenlySpacedObjects(refFrames, () => -virtualMassDriverBracket.halfBracketThickness)
-  }
-
-  placeAndOrientModel(om, refFrame) {
-    this.placeAtD(om, refFrame, virtualMassDriverBracket.upwardsOffset)
-  }
+  throw new Error('Bracket geometry requires shapes created by MassDriverBracket.createShape().')
 }
 
-
-export class virtualRailOnlyBracket extends VirtualObject {
-  constructor(d, index) { super(); this.d = d; this.index = index }
-  static unallocatedModels = []
-  static className = 'virtualRailOnlyBrackets'
-  static modelsAreRecyleable = true
-  static highlightClass = 'massDriver'
-  static isDynamic = false
-
-  static signatureOf(params) {
-    return parameterSignature(params, ['launcherMassDriverRail', 'launchRailUpwardsOffset',
-      'launcherMassDriverTubeInnerRadius', 'launcherMassDriverBracketRibWidth', 'launcherMassDriverScrewBracketThickness'])
-  }
-
-  static countFor(params, length) {
-    return params.showMassDriverBrackets.value
-      ? Math.ceil(length / Math.max(0.1, params.launcherMassDriverScrewRoughLength.value)) : 0
-  }
-
-  static isTeardownRequired(params) {
-    return this.countFor(params, this.supportLength) !== this.numObjects
-  }
-
-  static update(params, length, versionNumber) {
-    this.supportLength = length
-    this.isVisible = params.showMassDriverBrackets.value
-    this.numObjects = this.countFor(params, length)
-    this.upwardsOffset = params.launchRailUpwardsOffset.value
-    this.versionNumber = versionNumber
-    this.hasChanged = true
-  }
-
-  static addNewVirtualObjects(refFrames) { this.addEvenlySpacedObjects(refFrames) }
-
-  placeAndOrientModel(model, refFrame) { this.placeAtD(model, refFrame, this.constructor.upwardsOffset) }
+// Compatibility for engineering callers and saved diagnostics. Shape dispatch
+// remains in createShape(), alongside the original bracket implementation.
+export function createBracketProfile(descriptor) {
+  return massDriverBracketModel.prototype.createShape(null,descriptor.arcSegments??16,descriptor)
 }

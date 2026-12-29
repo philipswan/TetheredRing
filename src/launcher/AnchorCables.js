@@ -1,3 +1,5 @@
+import {mooringAnchor,MOORING_ANCHOR_SIDES} from './mooringAnchor.js'
+import {MooringCables} from './MooringCables.js'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ecefToGeodetic, geodeticToECEF } from '../physics/geodesy.js'
@@ -75,7 +77,8 @@ export class AnchorCables {
       const at = this.sampleHeight(lat, lon)?.heightMeters ?? null
       if (at === null) return false
       const p = geodeticToECEF(lat, lon, Math.min(at, below.alt - 1), this.ellipsoid)
-      ends.push({ top: leg.top, anchor: new THREE.Vector3(p.x, p.y, p.z), shape: leg.shape ?? 0.01, pretension: !!leg.pretension })
+      const layout=mooringAnchor(new THREE.Vector3(p.x,p.y,p.z),leg.top,1,{baseVolume:ANCHOR_SIZE**3/2})
+      if(layout)ends.push({top:leg.top,anchor:layout.position,layout,shape:leg.shape??.01,pretension:!!leg.pretension})
     }
     this.complete = true
     const signature = ends.map(({ anchor }) => anchor.toArray().map((x) => x.toFixed(0)).join(',')).join(';')
@@ -89,7 +92,7 @@ export class AnchorCables {
     this.clear()
     const cablePositions = { mooring: [], pretension: [] }, tubes = []
     let reach = 0
-    for (const { top, anchor, shape, pretension } of ends) {
+    for (const { top, anchor, layout, shape, pretension } of ends) {
       const positions = cablePositions[pretension ? 'pretension' : 'mooring']
       const a = this.toLocal(top, new THREE.Vector3())
       const b = this.toLocal(anchor, new THREE.Vector3())
@@ -99,9 +102,10 @@ export class AnchorCables {
       for (let i = 0; i < points.length - 1; i++) positions.push(...points[i].toArray(), ...points[i + 1].toArray())
       for (const p of points) reach = Math.max(reach, p.length())
       tubes.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), SEGMENTS, DIAMETER / 2, 6, false))
-      const block = new THREE.Mesh(new THREE.BoxGeometry(ANCHOR_SIZE, ANCHOR_SIZE / 2, ANCHOR_SIZE), anchorMaterial)
-      block.position.copy(b).addScaledVector(_up, ANCHOR_SIZE / 4)
-      block.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), _up)
+      const block = new THREE.Mesh(new THREE.CylinderGeometry(layout.radius,layout.radius,layout.height,MOORING_ANCHOR_SIDES),anchorMaterial)
+      const base=this.toLocal(layout.bottom,new THREE.Vector3()),axis=b.clone().sub(base).normalize()
+      block.position.copy(base).add(b).multiplyScalar(.5)
+      block.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis)
       block.name = 'anchor'
       this.group.add(block)
     }
@@ -137,4 +141,33 @@ export class AnchorCables {
     this.clear()
     this.group.removeFromParent()
   }
+}
+
+// Both launcher ends use the same shallow, closely paired pretension legs.
+export function pretensionCableLegs(tops,direction,east,north) {
+  return tops.map(top=>({top,east:direction.dot(east),north:direction.dot(north),
+    scope:1/Math.tan(5*Math.PI/180),shape:100,pretension:true}))
+}
+
+export function createRecoveryEndPretension({launcher,group,nut,fork,radial}) {
+    const end=nut.getPointAt(1),forward=nut.getTangentAt(1).normalize(),up=nut.getNormalAt(1).normalize()
+    const right=new THREE.Vector3().crossVectors(forward,up).normalize()
+    const geo=ecefToGeodetic(end.x,end.y,end.z,launcher.planetSpec.ellipsoid)
+    // The same paired cables as the entrance, attached near the far end dome.
+    const wall=launcher.tubeModelObject.wallSectionAt(end,fork.radius,0,0,'recovery')
+    const radius=wall.outerRadius*radial,x=Math.min(2*radial,radius/2),axial=radius*.8
+    const tops=[-1,1].map(side=>end.clone().addScaledVector(forward,axial).addScaledVector(right,side*x)
+      .addScaledVector(up,-Math.sqrt(radius*radius-axial*axial-x*x)))
+    const phi=geo.lat*Math.PI/180,lambda=geo.lon*Math.PI/180
+    const east=new THREE.Vector3(Math.cos(lambda),0,-Math.sin(lambda))
+    const north=new THREE.Vector3(-Math.sin(phi)*Math.sin(lambda),Math.cos(phi),-Math.sin(phi)*Math.cos(lambda))
+    const direction=forward.clone().addScaledVector(up,-forward.dot(up)).normalize()
+    const root=new THREE.Group();root.name='recoveryEndPretension';root.position.copy(end);group.add(root)
+    const cables=new AnchorCables({parent:root,toLocal:(p,target)=>target.copy(p).sub(end),
+      legs:pretensionCableLegs(tops,direction,east,north),ellipsoid:launcher.planetSpec.ellipsoid,
+      sampleHeight:(lat,lon)=>launcher.tubeModelObject.sampleTerrainHeight?.(lat,lon)??null})
+    cables.root=root;MooringCables.sets.add(cables)
+    const dispose=cables.dispose.bind(cables)
+    cables.dispose=()=>{MooringCables.sets.delete(cables);dispose()}
+    return cables
 }

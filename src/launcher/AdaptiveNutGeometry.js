@@ -6,7 +6,7 @@ import { adaptiveNutBodyEnvelope } from './launchAssemblyLayout.js'
 export function createAdaptiveNutBodyGeometry(params) {
   const p = key => params[key].value
   const envelope = adaptiveNutBodyEnvelope(params)
-  const d = launchSledLayout(params)
+  const d = launchSledLayout(params,{overhead:false})
   const railX = -p('adaptiveNutSidewaysOffset')
   const bodyZ = p('adaptiveNutUpwardsOffset')
   const dz = p('launchSledUpwardsOffset')-bodyZ

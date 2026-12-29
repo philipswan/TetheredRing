@@ -68,7 +68,12 @@ export function defineAnimate () {
         const name = objectClass.className
         // Classes with a modelRange (m, from the on-screen scale) only give models to objects that close.
         // Zones are kilometres long, so without it every object in a nearby zone got a model.
-        const modelRange = objectClass.modelRange?.(this.pixelsPerRadian ?? DEFAULT_PIXELS_PER_RADIAN)
+        const perspectiveRange = objectClass.modelRange?.(this.pixelsPerRadian ?? DEFAULT_PIXELS_PER_RADIAN)
+        // Orthographic inspection resolves hardware independently of camera distance.
+        // Allocate the existing models around its selected component instead.
+        const inspection = perspectiveRange !== undefined ? this.modelInspection : null
+        const modelRange = inspection?.radius ?? perspectiveRange
+        const modelOrigin = inspection?.position ?? cameraPosition
         for (let z = 0; z < refFrame.numZones; z++) {
           const isVisible = visible[z] === 1 && objectClass.isVisible
           const changed = force || (visible[z] !== prevVisible[z])
@@ -77,7 +82,7 @@ export function defineAnimate () {
           if (isVisible && modelRange !== undefined) {
             list.forEach(obj => {
               if (objectClass.hasChanged || !obj.approximatePosition) obj.approximatePosition = refFrame.curve.getPointAt(obj.d)
-              const near = obj.approximatePosition.distanceTo(cameraPosition) <= modelRange
+              const near = obj.approximatePosition.distanceTo(modelOrigin) <= modelRange
               if (near && !obj.model) {
                 obj.model = objectClass.acquireModel(obj, refFrame)
                 if (obj.model) obj.placeAndOrientModel(obj.model, refFrame)

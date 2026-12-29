@@ -33,6 +33,7 @@ export function getViewState(app, baseline) {
   }
   return {
     preset: app.presetId,
+    ...(app.getInspectionViewState?{inspection:app.getInspectionViewState()}:{}),
     time: round(app.clock.time, 4),
     // (Always, even where the preset's automatic choice made them: they set the sun and the weather.)
     sunDayOfYear: app.store.get('sunDayOfYear'),

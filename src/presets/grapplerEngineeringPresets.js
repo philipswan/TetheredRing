@@ -2,6 +2,19 @@ import * as THREE from 'three'
 import { planetSetup } from './planetSetup.js'
 
 export function grapplerEngineeringPresets(guidParamWithUnits, nonGUIParams) {
+  guidParamWithUnits.launcherLocationMode.value=1
+  guidParamWithUnits.launcherRampEndLatitude.value=19.820667
+  guidParamWithUnits.launcherRampEndLongitude.value=-155.42
+  guidParamWithUnits.launcherArchitecture.value=1
+  guidParamWithUnits.visualExaggerationX.value=1
+  guidParamWithUnits.showAdaptiveNuts.value=true
+  guidParamWithUnits.showMassDriverBrackets.value=true
+  guidParamWithUnits.showMassDriverAccelerationScrews.value=true
+  guidParamWithUnits.showMassDriverDecelerationScrews.value=true
+  guidParamWithUnits.animateAdaptiveNuts.value=true
+
+  nonGUIParams.allowUndergroundCamera=true
+
   // Uses Monna Kea launch location
   guidParamWithUnits['finalLocationRingCenterLatitude'].value = 74
   guidParamWithUnits['finalLocationRingCenterLongitude'].value = 203
@@ -40,7 +53,7 @@ export function grapplerEngineeringPresets(guidParamWithUnits, nonGUIParams) {
   guidParamWithUnits['showMassDriverAccelerationScrews'].value = true
   guidParamWithUnits['showMassDriverDecelerationScrews'].value = true
   guidParamWithUnits['showMassDriverRail'].value = true
-  guidParamWithUnits['showMassDriverBrackets'].value = false
+  guidParamWithUnits['showMassDriverBrackets'].value = true
   guidParamWithUnits['showLaunchSleds'].value = true
   guidParamWithUnits['showLaunchVehicles'].value = true
   guidParamWithUnits['showLaunchVehiclePointLight'].value = false

@@ -1,3 +1,5 @@
+import {launchSledLayout} from '../launcher/LaunchSledGeometry.js'
+import {centredGroundTubeRadius,upperRailOffset} from '../launcher/separateNutRecovery.js'
 import { calibratedVisualScale } from '../launcher/launcherVisuals.js'
 import { solveSpaceportSizing } from '../launcher/spaceportOrbit.js'
 import { adaptiveNutContactSizing } from '../launcher/adaptiveNutEngineering.js'
@@ -87,6 +89,22 @@ export class ParameterStore {
         d[key] = { value: radius, units: 'm' }
       }
     }
+    // Size the acceleration tube around the compact train first, then use its
+    // spare headroom to extend the overhead sled's sides. Clear the previous
+    // derived rail height so repeated derives cannot grow the tube recursively.
+    delete d.launchSledUpperRailOffset
+    if(d.launcherArchitecture.value===1) {
+      if(d.launcherAutoSizeGroundTube?.value)d.launcherMassDriverTubeInnerRadius={value:centredGroundTubeRadius(d),units:'m'}
+      const layout=launchSledLayout(d)
+      const bore=d.launcherMassDriverTubeInnerRadius.value-d.launcherMassDriverBracketRibWidth.value-d.launcherUpperSledTubeClearance.value
+      const halfWidth=layout.halfWidth*d.launchSystemRightwardScaleFactor.value
+      const roof=Math.sqrt(Math.max(0,bore*bore-halfWidth*halfWidth))
+      const rail=roof-(layout.clearance+layout.thickness)*d.launchSystemUpwardScaleFactor.value-d.launcherMassDriverRailHeight.value/2
+      d.launchSledUpperRailOffset={value:Math.max(upperRailOffset(d),rail),units:'m'}
+      // The same centred bore and constant rail offset continue into the EET.
+      // rampTunnelEnvelope sizes the ramp tunnel from this taller production sled.
+      d.elevatedEvacuatedTubeInnerRadius={value:d.launcherMassDriverTubeInnerRadius.value,units:'m'}
+    }
     d.equivalentLatitude = { value: p.equivalentLatitude.value / 180 * Math.PI, units: 'radians' }
     d.ringEccentricity = {
       value: lerp(p.buildLocationRingEccentricity.value, p.finalLocationRingEccentricity.value, p.moveRingFactor.value),
@@ -97,6 +115,10 @@ export class ParameterStore {
       units: 'm',
     }
 
+    // EET suspension cables use carbon fiber regardless of the main ring tether material.
+    for (const key of ['tetherFiberDensityCarbonFiber','tetherFiberCostCarbonFiber']) {
+      d[key]={value:p[key].value,units:p[key].units}
+    }
     const fiberSuffix = { [tetherFibers.CarbonFiber]: 'CarbonFiber', [tetherFibers.Graphene]: 'Graphene', [tetherFibers.Custom]: 'Custom' }[p.tetherFiber.value]
     for (const property of ['Density', 'TensileStrength', 'Cost']) {
       const source = p[`tetherFiber${property}${fiberSuffix}`]

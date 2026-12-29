@@ -83,8 +83,9 @@ const _moonPlanet = new THREE.Vector3()
 const _sunTarget = new THREE.Vector3()
 
 export class App {
-  constructor(container, { presetId, enableVR = false, quality, antialias = true, view = null } = {}) {
+  constructor(container, { presetId, enableVR = false, quality, antialias = true, view = null, inspectionConfiguration = null } = {}) {
     this.initialView = view
+    this.inspectionConfiguration=inspectionConfiguration
     this.container = container
     this.enableVR = enableVR
     this.antialias = antialias
@@ -132,13 +133,19 @@ export class App {
     this.viewStatus = new ViewStatus(this, this.presetParameters)
     this.viewStatus.setVisible(this.d.showViewStatus.value)
     if (this.initialView) applyViewState(this, this.initialView)
-    await this.shots.resumePendingShot()
+    const explicitInspection=['bracketEngineering','grapplerEngineering'].includes(this.presetId)
+    await this.shots.resumePendingShot(explicitInspection?{automaticRecovery:false}:undefined)
     return this
   }
 
   buildParameters() {
     this.nonGUIParams = {}
     this.store = new ParameterStore(createParameterDefinitions())
+    if(this.presetId==='bracketEngineering'){
+      const saved=this.initialView?.inspection?.state
+      this.store.set('bracketEngineeringSite',this.inspectionConfiguration?.site??saved?.site??'hawaii')
+      this.store.set('bracketEngineeringDestination',this.inspectionConfiguration?.destination??saved?.targetDestination??'auto')
+    }
     this.preset = applyPreset(this.presetId, this.store.definitions, this.nonGUIParams)
     if (import.meta.env.VITE_WEBSITE_PROFILE === 'true') applyWebsiteProfile(this.store.definitions, this.nonGUIParams)
     this.store.derive()
@@ -182,7 +189,10 @@ export class App {
     this.scene.add(this.planetCoordSys)
 
     // The camera group carries things that stay with the viewer (VR controllers).
-    this.camera3d = new THREE.PerspectiveCamera(this.d.cameraFieldOfView.value, width / height, 0.1, 10 * this.planetRadius)
+    this.camera3d = ['bracketEngineering','grapplerEngineering'].includes(this.presetId)
+      ? new THREE.OrthographicCamera(-10*width/height,10*width/height,10,-10,.1,10*this.planetRadius)
+      : new THREE.PerspectiveCamera(this.d.cameraFieldOfView.value, width / height, 0.1, 10 * this.planetRadius)
+    if(this.camera3d.isOrthographicCamera){this.camera3d.fov=this.d.cameraFieldOfView.value;this.camera3d.aspect=width/height}
     this.camera3d.name = 'camera'
     this.cameraGroup = new THREE.Group()
     this.cameraGroup.name = 'cameraGroup'
@@ -365,6 +375,7 @@ export class App {
     this.launchSystem = new Launcher.launcher(this.d, this.clock.time, this.planetCoordSys, this.planetSpec, r.refCoordSys, r.mainRingCurve, r.crv, this.overlays.xyChart, null, this.specs, false, '')
     this.launchSystem.setTerrainSampler((lat, lon) => this.planet.sampleFixedGround(lat, lon), () => this.planet.fixedGroundVersion)
     this.launchSystem.setFixedTerrainHeight((lat, lon) => this.planet.fixedGroundHeight(lat, lon))
+    this.launchSystem.setEngineeringTerrainSampler((lat, lon) => this.planet.sampleEngineeringTerrain(lat, lon))
     this.launchSystem.drawLaunchTrajectoryLine(this.d, this.planetCoordSys)
 
     // A frame aligned with the end of the launch track, used by presets to place the camera
@@ -704,8 +715,19 @@ export class App {
       this.launchSystem.update(this.d, this.clock.time, this.planetCoordSys, this.planetSpec, r.refCoordSys, r.mainRingCurve, r.crv, this.specs, genKML, '')
       this.launchSystem.drawLaunchTrajectoryLine(this.d, this.planetCoordSys)
       if (genSpecs) {
-        tram.updateLauncherSpecs(this.d, r.crv, this.launchSystem, this.specs)
-        this.launchSystem.genLauncherSpecs(this.d, this.specs, this.planetSpec)
+        const launcher=this.launchSystem
+        // Engineering reads physical terrain after the asynchronous source loads,
+        // rather than printing an all-tunnel total before that data has arrived.
+        const generate=async()=>{
+          let ready
+          do { ready=launcher.terrainReady; await ready }
+          while(this.launchSystem===launcher&&launcher.terrainReady!==ready)
+          if(this.launchSystem!==launcher)return
+          tram.updateLauncherSpecs(this.d,r.crv,launcher,this.specs)
+          launcher.genLauncherSpecs(this.d,this.specs,this.planetSpec)
+          this.specsOutput.innerHTML=this.ring.specsSummaryHtml()
+        }
+        generate().catch(error=>console.error('Could not generate launcher engineering details:',error))
       }
       launcherKml = this.launchSystem.kmlFile ?? ''
     }
@@ -1250,9 +1272,10 @@ export class App {
     console.table(counts)
   }
 
-  analyseLauncherTerrain() {
+  async analyseLauncherTerrain() {
     if (!this.launchSystem) { console.log('Launch system not enabled'); return }
-    analyzeLauncherTerrainDisplacement(this.launchSystem, this.planet.surface, this.planetSpec, tram, this.planetCoordSys, (lat, lon) => this.planet.sampleTerrainHeight(lat, lon))
+    this.launcherTerrainAnalysis = await analyzeLauncherTerrainDisplacement(this.launchSystem, this.d, this.planetSpec, (lat, lon) => this.planet.sampleEngineeringTerrain(lat, lon))
+    return this.launcherTerrainAnalysis
   }
 
   placeCompanionBodyInView() {

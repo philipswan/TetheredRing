@@ -80,7 +80,7 @@ export class massDriverRailModel {
 
   }
 
-  genSpecs(dParamWithUnits, specs) {
+  genSpecs(dParamWithUnits, specs,{quiet=false}={}) {
 
     const shape = this.createShape(dParamWithUnits)
     const contour = []

@@ -2006,9 +2006,8 @@ export class ShotController {
 
   // Called when the page has started: loads a shot imported across a preset switch, and carries on
   // with a render queue run.
-  async resumePendingShot() {
+  async resumePendingShot({automaticRecovery=new URLSearchParams(globalThis.location?.search ?? '').get('restoreShot') !== 'false'}={}) {
     const text = sessionStorage.getItem(PENDING_SHOT_KEY)
-    const automaticRecovery = new URLSearchParams(globalThis.location?.search ?? '').get('restoreShot') !== 'false'
     // Disabling automatic recovery must not discard a file explicitly opened by
     // the user: its preset switch reloads the page with the same URL flags.
     if (!text && !automaticRecovery) return

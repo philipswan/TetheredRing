@@ -36,9 +36,12 @@ export function defineTrajectoryCurvesParametersHaveChanged() {
     const paramsToCheck = [
       'spaceportRendezvousEnabled', 'spaceportApogeeAltitude', 'spaceportVelocityDeficit', 'spaceportStationLength', 'spaceportCaptureAcceleration', 'spaceportFitCaptureToTrack',
       'launchSledReturnMotorAcceleration', 'launchSledReturnMotorCutoffSpeed', 'launchSledCoefficientOfDrag', 'evacuatedTubeInteriorTemperature',
-      'launcherArchitecture', 'adaptiveNutStowingSpeed', 'launcherRampTubeRadiusFactor', 'launcherAdaptiveNutMass',
+      'launcherMassDriverBracketRibWidth', 'adaptiveNutWidth', 'adaptiveNutHeight', 'adaptiveNutUpwardsOffset', 'adaptiveNutSidewaysOffset',
+      'launcherMassDriverScrewSidewaysOffset', 'launcherMassDriverScrewUpwardsOffset', 'launcherMassDriverScrewThreadRadius',
+      'adaptiveNutGrapplerMagnetThickness', 'adaptiveNutGrapplerPadLiftAwayDistance', 'launchVehicleSidewaysOffset',
+      'launcherAutoSizeGroundTube', 'launcherRampTubeClearance', 'launcherTunnelClearance', 'launcherArchitecture', 'adaptiveNutStowingSpeed', 'launcherRampTubeRadiusFactor', 'launcherAdaptiveNutMass',
       'launcherMassDriverTubeInnerRadius', 'launchVehicleUpwardsOffset', 'launchRailUpwardsOffset',
-      'launchSledWidth', 'launchSledHeight', 'launchSledSidewaysOffset',
+      'launchSledWidth', 'launchSledHeight', 'launchSledSidewaysOffset', 'launchSledUpperRailOffset',
       'launcherMassDriverRailWidth', 'launcherMassDriverRailHeight',
       'launchSystemRightwardScaleFactor', 'launchSystemUpwardScaleFactor',
       'launcherFeederRailLength',
@@ -539,7 +542,9 @@ export function defineUpdateTrajectoryCurves () {
       : this.stashingRampDistance - dParamWithUnits.adaptiveNutBodyLength.value / 2 * dParamWithUnits.launchSystemForwardScaleFactor.value
     const nutStopDistance = nutStopOrigin - detach.s
     if (!separateNutRecovery(dParamWithUnits) && !(nutStopDistance > 0)) throw new Error('The ramp has no braking distance left after allowing for the adaptive nut body and stop clearance.')
-    this.nutRecovery = separateNutRecovery(dParamWithUnits) ? designNutRecovery(dParamWithUnits, rampProfile, planetSpec.gravitationalParameter, rampOptions.rotation) : null
+    this.nutRecoverySiteKey=[...massDriver2ExitPosition.toArray(),...evacuatedTubeEntrancePosition.toArray(),detach.s,detach.v,rampProfile.length,dParamWithUnits.launcherAdaptiveNutMass.value,dParamWithUnits.launcherTunnelClearance.value].join(',')
+    const recoverySite=this.nutRecoverySiteOverride?.key===this.nutRecoverySiteKey?this.nutRecoverySiteOverride:null
+    this.nutRecovery = separateNutRecovery(dParamWithUnits) ? designNutRecovery(dParamWithUnits, rampProfile, planetSpec.gravitationalParameter, rampOptions.rotation,recoverySite??{}) : null
     const nutBraking = this.nutRecovery?.braking ?? jerkLimitedBrakingProfile({
       initialSpeed: detach.v, stopDistance: nutStopDistance, jerk: dParamWithUnits['adaptiveNutDecelerationJerk'].value,
       radiusAt: s => rampProfile.atDistance(detach.s + s).r,
@@ -558,6 +563,7 @@ export function defineUpdateTrajectoryCurves () {
     this.adaptiveNutDetachDistance = detach.s
     this.adaptiveNutBrakingDeceleration = nutBraking.deceleration
     this.adaptiveNutBrakingProfile = nutBraking
+    this.adaptiveNutScrewBrakingStartDistance=this.nutRecovery?.brakingStartDistance??detach.s
     this.adaptiveNutRampStopDistance = detach.s + nutBraking.stopDistance
     this.adaptiveNutTubeClearance = this.nutRecovery ? nutStopClearance : rampProfile.length - this.adaptiveNutRampStopDistance - nutFrontReach
     this.adaptiveNutTimeWithinRamp = detach.t + nutBraking.duration
@@ -571,7 +577,7 @@ export function defineUpdateTrajectoryCurves () {
     for (const sample of nutBraking.samples.slice(1)) {
       nutSamples.push({ ...sample, t: horizontalTime + detach.t + sample.t, s: horizontalLength + detach.s + sample.s })
     }
-    this.screwMotion = { samples: nutSamples, horizontalLength, horizontalTime, brakingStartDistance: horizontalLength + detach.s, brakingStartTime: horizontalTime + detach.t, duration: horizontalTime + this.adaptiveNutTimeWithinRamp,
+    this.screwMotion = { samples: nutSamples, horizontalLength, horizontalTime, brakingStartDistance: horizontalLength + detach.s, brakingStartTime: horizontalTime + detach.t, coastEndDistance:horizontalLength+this.adaptiveNutScrewBrakingStartDistance, duration: horizontalTime + this.adaptiveNutTimeWithinRamp,
       initialVelocity: launcherMassDriver1InitialVelocity, acceleration: forwardAcceleration }
     this.screwMotion.screwEndDistance = horizontalLength + this.adaptiveNutScrewRampEndDistance
     this.screwMotion.screwEndTime = horizontalTime + this.adaptiveNutScrewRampEndTime
@@ -858,7 +864,7 @@ export function defineUpdateTrajectoryCurves () {
 
     // Screw/support geometry ends at a finite nut speed. The full ramp curve
     // remains available to the nut through the electromagnetic stopping section.
-    this.tubeFork = this.nutRecovery ? designTubeFork(dParamWithUnits, this.launchRampCurve[1], this.launchRampCurve[0]) : null
+    this.tubeFork = this.nutRecovery ? designTubeFork(dParamWithUnits, this.launchRampCurve[1], this.launchRampCurve[0],this.nutRecovery) : null
     this.launchScrewRampCurve = new RampSuperCurve3(this.nutRecovery?.profile ?? rampProfile, massDriver2ExitPosition,
       this.axisOfRotation, this.adaptiveNutScrewRampEndDistance)
     this.launchScrewRampCurve.name = 'launchScrewBrakingCurve'
@@ -1965,19 +1971,27 @@ export function defineUpdateTrajectoryCurves () {
     }
 
     // Note that each segment has launcherMassDriverNumScrews screws. The screws (and brackets) are spread
-    // over the second horizontal mass driver and the ramp, with acceleration and braking accounted separately.
+    // along the second horizontal mass driver and nut path, with acceleration and braking accounted separately.
     // The rough length is clamped to avoid Infinity segments when it is set to 0.
     const screwRoughLength = Math.max(0.1, this.launcherMassDriverScrewRoughLength)
     const maxScrewSegments = 1e6
     const acceleratingLength = launcherMassDriver2Length + this.adaptiveNutDetachDistance
-    const brakingLength = Math.max(0, this.adaptiveNutScrewRampEndDistance - this.adaptiveNutDetachDistance)
+    const brakingLength = Math.max(0, this.adaptiveNutScrewRampEndDistance - this.adaptiveNutScrewBrakingStartDistance)
     this.massDriverScrewSegments = Math.min(maxScrewSegments, Math.max(2, Math.ceil(acceleratingLength / screwRoughLength) + Math.ceil(brakingLength / screwRoughLength)))
     this.massDriverAccelerationScrewSegments = brakingLength > 0 ? Math.max(1, Math.min(this.massDriverScrewSegments - 1,
       Math.round(this.massDriverScrewSegments * acceleratingLength / (acceleratingLength + brakingLength)))) : this.massDriverScrewSegments
-    this.rampDeccelerationScrewSegments = this.massDriverScrewSegments - this.massDriverAccelerationScrewSegments
+    const installedSegments=this.massDriverScrewSegments
+    this.nutDecelerationScrewSegments = installedSegments - this.massDriverAccelerationScrewSegments
+    if(this.adaptiveNutScrewBrakingStartDistance>this.adaptiveNutDetachDistance) {
+      const pathLength=launcherMassDriver2Length+this.adaptiveNutScrewRampEndDistance
+      this.massDriverScrewSegments=Math.min(maxScrewSegments,Math.max(2,Math.ceil(pathLength/screwRoughLength)))
+      const pitch=pathLength/this.massDriverScrewSegments
+      this.massDriverAccelerationScrewSegments=Math.max(1,Math.floor(acceleratingLength/pitch))
+      this.nutDecelerationScrewSegments=Math.max(1,Math.floor(brakingLength/pitch))
+    }
     this.massDriverAccelerationScrewSegmentExactLength = acceleratingLength / this.massDriverAccelerationScrewSegments - launcherMassDriverScrewBracketThickness
-    this.rampDeccelerationScrewSegmentExactLength = this.rampDeccelerationScrewSegments > 0
-      ? Math.max(0, brakingLength / this.rampDeccelerationScrewSegments - launcherMassDriverScrewBracketThickness) : 0
+    this.nutDecelerationScrewSegmentExactLength = this.nutDecelerationScrewSegments > 0
+      ? Math.max(0, brakingLength / this.nutDecelerationScrewSegments - launcherMassDriverScrewBracketThickness) : 0
     specs['launchVehicleAccelerationTransitionTime'] = {value: rampProfile.transitionSeconds, units: 's'}
     specs['launchVehicleRampReleaseTime'] = {value: rampProfile.releaseSeconds, units: 's'}
     specs['launchVehicleRampPeakUpwardAcceleration'] = {value: rampProfile.peakUpwardAcceleration, units: 'm/s2'}

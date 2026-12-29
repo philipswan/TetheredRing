@@ -1,3 +1,10 @@
+> `grapplerEngineering` now inspects the production planetary App/launcher in
+> overhead-sled, separate-nut-recovery mode, using the shared digital-twin
+> inspection camera with production screws enabled. `grapplerSubsystem` retains
+> the isolated viewer and UI described below; only its architecture selection
+> is explicitly set to overhead-sled / separate nut recovery.
+
+
 # Grappler engineering estimate
 
 Select **Grappler subsystem (isolated twin screws)** in the preset menu, or open

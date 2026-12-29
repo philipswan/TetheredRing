@@ -357,7 +357,22 @@ export class virtualMassDriverScrew extends VirtualObject {
   static addNewVirtualObjects(refFrames) {
     const v = virtualMassDriverScrew
     // Every segment is a bracket shorter than the spacing, leaving a gap for the bracket at its start.
-    v.addEvenlySpacedObjects(refFrames, () => -v.halfBracketThickness)
+    if(!(v.motion?.coastEndDistance>v.motion?.brakingStartDistance)) {
+      v.addEvenlySpacedObjects(refFrames, () => -v.halfBracketThickness)
+      return
+    }
+    // Keep original segment indices/helix coordinates, omitting only the
+    // screw-free coast interval between the drive and marine braking sections.
+    refFrames.forEach(refFrame=>{
+      for(let i=0;i<v.numObjects;i++) {
+        const d=Math.max(0,Math.min(1,(i+.5)/v.numObjects-v.halfBracketThickness))
+        const distance=v.startDistance+d*refFrame.curve.getLength()
+        if(distance>v.motion.brakingStartDistance&&distance<v.motion.coastEndDistance)continue
+        const obj=new this(d,i);obj.index=i
+        refFrame.wedges[refFrame.curve.getZoneIndexAt(d)][this.className].push(obj)
+      }
+      refFrame.forceVisibilityRefresh=true
+    })
   }
 
   placeAndOrientModel(om, refFrame) {
