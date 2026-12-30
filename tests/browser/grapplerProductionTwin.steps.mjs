@@ -12,6 +12,8 @@ export default async function({page,screenshot}) {
     const fields=view.gui.controllersRecursive().map(c=>c.property)
     const countVisible=()=>model.grappler.pads.instanceIds.filter(id=>model.grappler.pads.instances[id].visible).length
     const initial=countVisible()
+    const initialSelection={center:view.state.slotNumber,first:model.userData.grapplerInspection.firstSlot,
+      chartFirst:view.forceChart.source.firstSlot,nSlots:view.state.nSlots}
     const slot=view.gui.controllersRecursive().find(c=>c.property==='slotNumber')
     const count=view.gui.controllersRecursive().find(c=>c.property==='nSlots')
     slot.setValue(3);count.setValue(2)
@@ -27,7 +29,7 @@ export default async function({page,screenshot}) {
     const released=sampleForces(50),engaged=sampleForces(138)
     return {architecture:app.d.launcherArchitecture.value,orthographic:app.camera3d.isOrthographicCamera,
       realModel:app.scene.getObjectById(model.id)===model,realMotion:view.launch.motion===app.launchSystem.screwMotion,
-      initial,selected,released,engaged,slot:saved.state.grappler.slotNumber,nSlots:saved.state.grappler.nSlots,
+      initial,initialSelection,selected,released,engaged,slot:saved.state.grappler.slotNumber,nSlots:saved.state.grappler.nSlots,
       points:view.forceChart.data.points.length,finite:view.forceChart.data.points.every(p=>[p.total,p.x,p.y,p.z].every(Number.isFinite)),
       controlled:fields.some(f=>/controlled/i.test(f)),fields}
   })
@@ -36,6 +38,8 @@ export default async function({page,screenshot}) {
   assert.equal(result.architecture,1)
   assert.ok(result.orthographic&&result.realModel&&result.realMotion)
   assert.equal(result.initial,20);assert.equal(result.selected,8)
+  assert.equal(result.initialSelection.first,result.initialSelection.center-3)
+  assert.equal(result.initialSelection.chartFirst,result.initialSelection.first)
   assert.equal(result.slot,3);assert.equal(result.nSlots,2)
   assert.ok(Math.abs(result.released.time-50)<.001)
   assert.equal(result.released.attached,0)

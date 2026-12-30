@@ -45,19 +45,21 @@ export async function startProductionGrapplerView(app) {
   chart.attachApp(app)
   // Chart edits must redraw even when simulation time and camera are unchanged.
   chart.requestRender=()=>view.invalidate()
+  const firstSlot=()=>state.slotNumber-1-Math.floor((state.nSlots-1)/2)
   const refreshSelection=()=>{
     const count=app.d.adaptiveNutNumGrapplers.value
-    state.slotNumber=Math.max(1,Math.min(count,Math.round(state.slotNumber)))
-    state.nSlots=Math.max(1,Math.min(count-state.slotNumber+1,Math.round(state.nSlots)))
+    state.nSlots=Math.max(1,Math.min(count,Math.round(state.nSlots)))
+    const before=Math.floor((state.nSlots-1)/2),after=state.nSlots-1-before
+    state.slotNumber=Math.max(1+before,Math.min(count-after,Math.round(state.slotNumber)))
     const model=view.componentModels.get('virtualAdaptiveNuts')
-    if(model)model.userData.grapplerInspection={firstSlot:state.slotNumber-1,nSlots:state.nSlots}
-    chart.update(launch,state);chart.ready.then(()=>view.draw({force:true})).catch(error=>{readout.textContent=error.message});view.followComponent();view.draw({force:true})
+    if(model)model.userData.grapplerInspection={firstSlot:firstSlot(),nSlots:state.nSlots}
+    chart.update(launch,{...state,slotNumber:firstSlot()+1});chart.ready.then(()=>view.draw({force:true})).catch(error=>{readout.textContent=error.message});view.followComponent();view.draw({force:true})
   }
   const playback=gui.addFolder('Launch playback')
   const modes=store.definitions.adaptiveNutGrapplerSequencingMode.options
   playback.add(store.values,'adaptiveNutGrapplerSequencingMode',{Original:modes.Original,'Constant rate':modes.OriginalConstantRate,Scheduled:modes.Scheduled})
     .name('Grappler mode').onChange(()=>parametersChanged())
-  const slot=playback.add(state,'slotNumber',1,app.d.adaptiveNutNumGrapplers.value,1).name('First grappler slot').onChange(refreshSelection)
+  const slot=playback.add(state,'slotNumber',1,app.d.adaptiveNutNumGrapplers.value,1).name('Center Grappler Slot').listen().onChange(refreshSelection)
   const count=playback.add(state,'nSlots',1,app.d.adaptiveNutNumGrapplers.value,1).name('nSlots').onChange(refreshSelection)
   const timeControl=playback.add(state,'time',0,launch.endTime,.001).name('Launch time (s)').listen().onChange(t=>{
     app.shots.pause();app.shots.jumpToSimTime(app.launchSystem.launchSimTime('virtualAdaptiveNuts',0,t+launch.feederTime));view.state.position=app.clock.time;view.syncWindow('position');view.draw({force:true})
@@ -113,7 +115,7 @@ export async function startProductionGrapplerView(app) {
   hooks.cacheKey=()=>state.slotNumber+':'+state.nSlots
   hooks.adjustTrackedFrame=f=>{
     const p=app.d,count=p.adaptiveNutNumGrapplers.value
-    const offset=((state.slotNumber-1+state.nSlots/2)/count-.5)*p.adaptiveNutGrapplerLength.value*p.launchSystemForwardScaleFactor.value
+    const offset=((firstSlot()+state.nSlots/2)/count-.5)*p.adaptiveNutGrapplerLength.value*p.launchSystemForwardScaleFactor.value
     f.point.addScaledVector(f.forward,offset);f.componentPoint.addScaledVector(f.forward,offset)
     f.localPoint=app.planetCoordSys.worldToLocal(f.point.clone())
   }
@@ -210,7 +212,7 @@ export async function startProductionGrapplerView(app) {
     const profile=engineeringFlightProfile(app.d),omega=2*Math.PI*p('launcherMassDriverScrewRevolutionsPerSecond')
     const radius=(p('launcherMassDriverScrewShaftOuterRadius')+p('adaptiveNutShaftToGrapplerPad')+p('launcherMassDriverScrewThreadRadius'))/2
     const scale=2/Math.max(1,peakForce)
-    for(let slot=state.slotNumber-1;slot<state.slotNumber-1+state.nSlots;slot++){
+    for(let slot=firstSlot();slot<firstSlot()+state.nSlots;slot++){
       const pose=poses.grapplerPoses[slot],mix=poses.grapplerFaceMix[slot]
       if(!pose.attached||mix!==face)continue
       const lift=pose.lift*p('adaptiveNutGrapplerPadLiftAwayDistance')
@@ -242,7 +244,7 @@ export async function startProductionGrapplerView(app) {
   hooks.beforeRender=screwRoots=>{
     app.overlays.setChartVisible(false)
     const model=view.componentModels.get('virtualAdaptiveNuts')
-    if(model){model.userData.grapplerInspection={firstSlot:state.slotNumber-1,nSlots:state.nSlots}
+    if(model){model.userData.grapplerInspection={firstSlot:firstSlot(),nSlots:state.nSlots}
       updateForces(model)
       showScrewWindow(screwRoots)
       showOpaquePads(model)
