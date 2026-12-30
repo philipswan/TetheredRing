@@ -12,6 +12,11 @@ export default async function({page,screenshot}) {
  })
  const handle=await page.$('.chart-controls:not([hidden]) .chart-move-handle'),box=await handle.boundingBox()
  const before=await page.evaluate(()=>({...window.grapplerEngineering.forceChart.overlays.chartRect}))
+ const saved=await page.evaluate(()=>{
+  const app=window.tetheredRing.app
+  return ['chartLeft','chartTop','chartWidth','chartHeight'].map(key=>[app.initialView?.parameters?.[key],app.store.get(key)])
+ })
+ for(const [expected,actual] of saved)if(expected!=null)assert.equal(actual,expected)
  await screenshot('before-drag')
  await page.mouse.move(box.x+box.width*.7,box.y+box.height/2)
  await page.mouse.down()
@@ -36,5 +41,24 @@ export default async function({page,screenshot}) {
  const frames=await page.evaluate(()=>window.chartDragCheck.frames.length)
  await page.keyboard.press('ArrowRight')
  await page.waitForFunction(n=>window.chartDragCheck.frames.length>n,{},frames)
+ // A letterboxed shot uses a smaller viewport than the containing page.
+ // Compare the actual WebGL panel corners with the HTML drag frame.
+ for(const mode of ['shot','free']){
+  const offsets=await page.evaluate(mode=>{
+   const v=window.grapplerEngineering,app=window.tetheredRing.app
+   v.shots.setViewMode(mode);v.draw({force:true})
+   const {chart,overlays,controls}=v.forceChart
+   const canvas=app.renderer.domElement,box=canvas.getBoundingClientRect(),frame=controls.root.getBoundingClientRect()
+   const scale=Math.min(box.width/canvas.width,box.height/canvas.height)
+   const gl=app.renderer.getContext(),[x,y,w,h]=gl.getParameter(gl.VIEWPORT)
+   return [-1,1].flatMap(sign=>{
+    const point=chart.panel.position.clone().set(sign/2,-sign/2,0).applyMatrix4(chart.panel.matrixWorld).project(overlays.camera)
+    const left=box.left+(box.width-canvas.width*scale)/2+(x+w*(1+point.x)/2)*scale
+    const top=box.top+(box.height+canvas.height*scale)/2-(y+h*(1+point.y)/2)*scale
+    return [left-(sign<0?frame.left:frame.right),top-(sign<0?frame.top:frame.bottom)]
+   })
+  },mode)
+  assert.ok(offsets.every(d=>Math.abs(d)<1),`${mode} chart offsets in pixels: ${offsets}`)
+ }
  console.log(JSON.stringify({before,during}))
 }

@@ -234,6 +234,15 @@ export function sharedScrewGeometry(segment, levelIndex, level, sync) {
   return { geometry, rotation: share.rotation }
 }
 
+// Queue just the requested threaded level for a nearby, off-screen segment.
+// Both screws use this same cache. Pool reassignment cancels obsolete builds.
+export function prefetchScrewGeometry(group, camera) {
+  if (PixelLOD.buildBudget === Infinity) return
+  const pixels = group.children[0].pixelsFor(camera)
+  const level = SCREW_LEVELS.findIndex(l => pixels >= l.minPixels)
+  if (level >= 0 && !SCREW_LEVELS[level].cylinder) screwGeometryFor(group, level)
+}
+
 // Geometry for one level of the segment this pooled model currently represents (cached per model).
 // Thread levels are built by worker threads (a Promise is returned and cached until it resolves),
 // except while recording, where every frame must be complete.

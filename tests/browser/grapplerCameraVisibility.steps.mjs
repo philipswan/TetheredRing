@@ -31,12 +31,17 @@ export default async function({page,screenshot}) {
   a.camera.setState({position:f.point.clone().addScaledVector(f.forward,300).toArray(),target:f.point.toArray(),up:f.upward.toArray(),orbitUp:f.upward.toArray(),fov:a.camera3d.fov})
   v.fitView()
   const restored=a.camera3d.position.clone().sub(a.camera.controls.target).normalize()
+  const recoveryEnd=a.launchSystem.launchSimTime('virtualAdaptiveNuts',0,a.launchSystem.inlineNutStorage.stopTime)
   return {different,maxDelta,region:{left,right,top,bottom},nSlots:v.state.nSlots,components,initialSpan,
+   time,playhead:a.shots.playhead,shotEnd:a.shots.simTimeAt(a.shots.duration),recoveryEnd,
    restored:[restored.dot(rightward),restored.dot(f.forward),restored.dot(f.upward)],paused:a.clock.time===time}
  })
  console.log(JSON.stringify(result))
  const length=Math.hypot(8,9,7),expected=[8/length,-9/length,7/length]
  assert.equal(result.nSlots,5)
+ assert.ok(Math.abs(result.time-26.233333333333334)<1e-6)
+ assert.ok(Math.abs(result.playhead)<1e-6)
+ assert.ok(Math.abs(result.shotEnd-result.recoveryEnd)<1e-6)
  assert.ok(result.different>500,'Screws must visibly change pixels in the area between panels, not merely have visible=true')
  assert.ok(result.paused)
  for(let i=0;i<3;i++){

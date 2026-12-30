@@ -1905,6 +1905,17 @@ function productionGrapplerEngineering(params,options) {
   params.launcherArchitecture.value=1
   params.visualExaggerationX.value=1
   params.launcherSlowDownPassageOfTime.value=1
+  // The grappler inspector never displays these, even at close range.
+  params.showMassDriverBrackets.value=false
+  params.showMassDriverTube.value=false
+  // Inspect launch zero without also animating the three parked trains.
+  for(const key of ['numVirtualAdaptiveNuts','numVirtualLaunchSleds','numVirtualLaunchVehicles'])params[key].value=1
+  options.initialShotWindow=launcher=>{
+    // The requested opening frame, through the end of recovery (before stowing).
+    const start=26+14/60
+    const end=launcher.launchSimTime('virtualAdaptiveNuts',0,launcher.timeWithinFeederRail+launcher.screwMotion.duration)
+    return {start,end}
+  }
   for(const key of ['showAdaptiveNuts','animateAdaptiveNuts','showMassDriverAccelerationScrews','showMassDriverDecelerationScrews'])params[key].value=true
 }
 

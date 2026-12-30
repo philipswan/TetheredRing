@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import {PixelLOD} from '../scene/PixelLOD.js'
+import {prefetchScrewGeometry} from './MassDriverScrew.js'
 import {grapplerContactForce} from './grapplerStrength.js'
 import {engineeringFlightProfile} from './grapplerEngineeringProfile.js'
 import {screwProfileFaceAngle} from './screwFlightProfile.js'
@@ -25,11 +27,11 @@ const initialCameraOffset=f=>new THREE.Vector3().crossVectors(f.forward,f.upward
   .addScaledVector(f.forward,-9).addScaledVector(f.upward,7).normalize().multiplyScalar(300)
 
 export async function startProductionGrapplerView(app) {
-  const hooks={initialCameraOffset},view=await startBracketEngineeringView(app,{title:'Grappler engineering',showScrews:true,showTubes:false,showBrackets:false,span:initialSpan,pinTargetToCurve:false,hooks})
+  const hooks={initialCameraOffset,initialPosition:app.clock.time},view=await startBracketEngineeringView(app,{title:'Grappler engineering',showScrews:true,showTubes:false,showBrackets:false,span:initialSpan,pinTargetToCurve:false,hooks})
   view.gui.hide()
   const gui=new GUI({title:'Grappler engineering'}),store=app.store
   const state={slotNumber:Math.floor(app.d.adaptiveNutNumGrapplers.value/2)+1,nSlots:5,showBody:false,
-    showScrews:true,showRails:false,time:app.clock.time,span:initialSpan}
+    showScrews:true,screwOpacity:1,showRails:false,time:app.clock.time,span:initialSpan}
   Object.assign(state,app.initialView?.inspection?.state?.grappler ?? {})
   const getInspection=app.getInspectionViewState,getAnimation=app.getAnimationState,setAnimation=app.setAnimationState
   app.getInspectionViewState=()=>({...getInspection(),state:{...getInspection().state,grappler:{...state}}})
@@ -39,7 +41,7 @@ export async function startProductionGrapplerView(app) {
   let peakForce=sampleGrapplerPeakForce(app.d,launch).maxForce
   const chart=new GrapplerForceChartView(store,gui,app.container,launch,range=>{
     peakForce=sampleGrapplerPeakForce(app.d,launch,range).maxForce;view.draw({force:true})
-  })
+  },app.initialView?.parameters)
   chart.attachApp(app)
   // Chart edits must redraw even when simulation time and camera are unchanged.
   chart.requestRender=()=>view.invalidate()
@@ -63,6 +65,7 @@ export async function startProductionGrapplerView(app) {
   const display=gui.addFolder('Display');display.close()
   display.add(state,'showBody').name('Show nut body').onChange(()=>view.draw({force:true}))
   for(const [key,label] of [['showScrews','Show screws'],['showRails','Show rails']])display.add(state,key).name(label).onChange(()=>{view.state[key]=state[key];view.draw({force:true})})
+  display.add(state,'screwOpacity',0,1,.01).name('Screw opacity').listen().onChange(()=>view.invalidate())
   display.add(state,'span',.1,20,.1).name('View height (m)').onChange(x=>{view.state.span=x;view.draw({force:true})})
   const fitView=()=>{
     const f=view.tracked;if(!f)return
@@ -105,7 +108,8 @@ export async function startProductionGrapplerView(app) {
   // Use the same unmodified ShotSidebar CSS and full canvas as the subsystem UI.
   hooks.layoutSidebar=()=>{app.sidebar.root.style.cssText=''}
   hooks.viewWidth=width=>width
-  hooks.inspectionRange=range=>Math.max(range,app.d.adaptiveNutGrapplerLength.value*app.d.launchSystemForwardScaleFactor.value*state.nSlots/app.d.adaptiveNutNumGrapplers.value/2+5)
+  hooks.inspectionPosition=()=>app.planetCoordSys.worldToLocal(app.camera.controls.target.clone())
+  hooks.inspectionRange=range=>Math.max(range,Math.hypot(view.camera.right-view.camera.left,view.camera.top-view.camera.bottom)/(2*view.camera.zoom)+app.d.launcherMassDriverScrewRoughLength.value)
   hooks.cacheKey=()=>state.slotNumber+':'+state.nSlots
   hooks.adjustTrackedFrame=f=>{
     const p=app.d,count=p.adaptiveNutNumGrapplers.value
@@ -114,6 +118,7 @@ export async function startProductionGrapplerView(app) {
     f.localPoint=app.planetCoordSys.worldToLocal(f.point.clone())
   }
   const screwMaterials=new Map(),padMaterials=new Map(),screwVisibility=new Map(),meshMaterials=new Map()
+  hooks.segmentRemoved=mesh=>meshMaterials.delete(mesh)
   const showOpaquePads=model=>{
     for(const shape of model.grappler?.pads.shapes??[]){
       const mesh=shape.mesh
@@ -140,43 +145,61 @@ export async function startProductionGrapplerView(app) {
       material.onBeforeCompile=source.onBeforeCompile
       material.customProgramCacheKey=source.customProgramCacheKey
       material.onBeforeRender=source.onBeforeRender
-      material.opacity=.55;material.transparent=true;material.depthWrite=false
       material.color?.setHex(0x879cae)
       screwMaterials.set(source,material)
     }
     return material
   }
-  const showScrewWindow=model=>{
-    // Show only actual installed segments beneath these pads. Keeping their
-    // original closed geometry avoids an empty end-on view from clipping cuts.
-    let min=Infinity,max=-Infinity
-    model.updateWorldMatrix(true,false)
-    const bounds=new THREE.Box3(),toNut=model.matrixWorld.clone().invert(),matrix=new THREE.Matrix4()
-    for(let slot=state.slotNumber-1;slot<state.slotNumber-1+state.nSlots;slot++)for(let pad=0;pad<4;pad++){
-      const instance=model.grappler.pads.instances[model.grappler.pads.instanceIds[slot*4+pad]],geometry=instance.shape.geometry
-      if(!geometry.boundingBox)geometry.computeBoundingBox()
-      bounds.copy(geometry.boundingBox).applyMatrix4(instance.matrix)
-      min=Math.min(min,bounds.min.y);max=Math.max(max,bounds.max.y)
-    }
-    if(!Number.isFinite(min)||!Number.isFinite(max))return
-    const C=app.launchSystem.objectClasses.find(c=>c.className==='virtualMassDriverScrews')
-    for(const ref of C?.refFrames??[])for(const wedge of ref.wedges??[])for(const object of wedge.virtualMassDriverScrews??[]){
-      const root=object.model;if(!root?.screwSegment)continue
+  const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),bounds=new THREE.Sphere()
+  const showScrewWindow=screwRoots=>{
+    // Keep each installed segment while either screw intersects the camera.
+    // The selected pad range controls the grapplers, not the ends of the screws.
+    const camera=view.camera,enabled=state.showScrews&&state.screwOpacity>0
+    camera.updateWorldMatrix(true,false)
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    for(const root of screwRoots){
+      if(!root.screwSegment)continue
       if(!screwVisibility.has(root))screwVisibility.set(root,root.visible)
       root.updateWorldMatrix(true,true)
-      matrix.multiplyMatrices(toNut,root.children[0].matrixWorld)
-      const centre=matrix.elements[13],half=Math.abs(matrix.elements[5])*root.screwSegment.screwLength/2
-      root.visible=state.showScrews&&centre+half>=min-1&&centre-half<=max+1
+      root.visible=enabled&&root.children.some(lod=>{
+        bounds.center.set(0,0,0)
+        bounds.radius=Math.hypot(root.screwSegment.screwLength/2,lod.size/2)
+        return frustum.intersectsSphere(bounds.applyMatrix4(lod.matrixWorld))
+      })
+      if(!root.visible){
+        if(enabled)prefetchScrewGeometry(root,camera)
+        continue
+      }
+      // A single frame step can travel many segments. Use the launcher's
+      // recording path for just these screws so the threaded meshes exist
+      // before we assign inspection layers and materials on this same frame.
+      const budget=PixelLOD.buildBudget
+      try{
+        PixelLOD.buildBudget=Infinity
+        for(const lod of root.children)lod.update(view.camera)
+      }finally{PixelLOD.buildBudget=budget}
       root.traverse(o=>{if(o.material&&!meshMaterials.has(o)){
         meshMaterials.set(o,o.material)
         o.material=Array.isArray(o.material)?o.material.map(inspectionScrewMaterial):inspectionScrewMaterial(o.material)
       }})
     }
+    for(const material of screwMaterials.values()){
+      const transparent=state.screwOpacity<1
+      if(material.transparent!==transparent)material.needsUpdate=true
+      material.opacity=state.screwOpacity
+      material.transparent=transparent
+      material.depthWrite=!transparent
+    }
   }
-  let forceObjects=[],lastForceModel=null,currentForces={total:0,x:0,y:0,z:0}
-  const clearForces=()=>{for(const arrow of forceObjects){arrow.removeFromParent();arrow.dispose()}forceObjects=[]}
+  // Keep arrow materials alive across redraws. Three may still be compiling
+  // their shaders asynchronously when a chart edit requests another frame.
+  const forceObjects=[]
+  let currentForces={total:0,x:0,y:0,z:0}
+  const clearForces=()=>{for(const arrow of forceObjects){arrow.removeFromParent();arrow.dispose()}forceObjects.length=0}
   const updateForces=model=>{
-    clearForces();lastForceModel=model;currentForces={total:0,x:0,y:0,z:0}
+    for(const arrow of forceObjects)arrow.removeFromParent()
+    let used=0
+    currentForces={total:0,x:0,y:0,z:0}
     const C=app.launchSystem.movingObjectClass('virtualAdaptiveNuts')
     const time=(C.activeObjects.get(0)?.deltaTAt(C.refFrames[0])??launch.feederTime)-launch.feederTime
     if(time<0||time>=launch.motion.screwEndTime)return
@@ -205,32 +228,35 @@ export async function startProductionGrapplerView(app) {
           const vector=axis==='total'?force.clone():new THREE.Vector3().setComponent({x:0,y:1,z:2}[axis],force[axis])
           const length=vector.length()*scale
           if(length<1e-9)continue
-          const arrow=new THREE.ArrowHelper(vector.normalize(),origin,length,color,Math.min(.22,length/4),Math.min(.1,length/8))
+          const arrow=forceObjects[used++]??=new THREE.ArrowHelper()
+          arrow.position.copy(origin)
+          arrow.setDirection(vector.normalize())
+          arrow.setLength(length,Math.min(.22,length/4),Math.min(.1,length/8))
+          arrow.setColor(color)
           arrow.name='engineeringForce';arrow.userData={component:axis,newtons:length/scale}
-          arrow.traverse(object=>object.layers.enable(1));model.add(arrow);forceObjects.push(arrow)
+          arrow.traverse(object=>object.layers.enable(1));model.add(arrow)
         }
       }
     }
   }
-  hooks.beforeRender=()=>{
+  hooks.beforeRender=screwRoots=>{
     app.overlays.setChartVisible(false)
     const model=view.componentModels.get('virtualAdaptiveNuts')
     if(model){model.userData.grapplerInspection={firstSlot:state.slotNumber-1,nSlots:state.nSlots}
-      if(lastForceModel!==model)clearForces()
       updateForces(model)
-      showScrewWindow(model)
+      showScrewWindow(screwRoots)
       showOpaquePads(model)
       // The actual body stays part of the digital twin; only its display is filtered.
       for(const child of model.children)if(child.isMesh&&child!==model.grappler?.pads&&child!==model.grappler?.hardware)child.visible=state.showBody
     }
   }
-  hooks.afterRender=()=>{
+  hooks.afterRender=(width,height)=>{
     if(pending)return
     const C=app.launchSystem.movingObjectClass('virtualAdaptiveNuts')
     state.time=(C.activeObjects.get(0)?.deltaTAt(C.refFrames[0])??(state.time+launch.feederTime))-launch.feederTime
     if(!Number.isFinite(state.time))state.time=0
-    chart.resize(app.container.clientWidth,app.container.clientHeight)
-    app.renderer.setScissorTest(false);app.renderer.setViewport(0,0,app.container.clientWidth,app.container.clientHeight)
+    chart.resize(width,height)
+    app.renderer.setScissorTest(false);app.renderer.setViewport(0,0,width,height)
     chart.render(app.renderer,state.time)
     const point=currentForces
     forceTitle.textContent=`Force on pad: mean magnitude (${4*state.nSlots} pads)`
@@ -243,11 +269,6 @@ export async function startProductionGrapplerView(app) {
   Object.assign(view.state,{showRails:state.showRails,showScrews:state.showScrews,span:state.span})
   // Chart is the last folder in the reference UI.
   gui.$children.append(chart.folder.domElement,display.domElement)
-  if(!app.initialView?.inspection){
-    const t=Math.max(0,launch.motion.horizontalTime-.1)
-    app.shots.jumpToSimTime(app.launchSystem.launchSimTime('virtualAdaptiveNuts',0,t+launch.feederTime))
-    view.state.position=app.clock.time;view.syncWindow('position')
-  }
   refreshSelection()
   if(!app.initialView?.inspection)fitView()
   return {...view,gui,state,forceChart:chart,parametersChanged,fitView,get componentModels(){return view.componentModels},get launch(){return launch},

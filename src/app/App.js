@@ -118,6 +118,11 @@ export class App {
     this.buildCamera()
     await this.loadBackgroundImage()
     this.buildGui()
+    if (this.nonGUIParams.initialShotWindow) {
+      const { start, end } = this.nonGUIParams.initialShotWindow(this.launchSystem)
+      this.clock.moveTo(start)
+      this.nonGUIParams.initialShotDuration = end - start
+    }
     this.shots = new ShotController(this)
     if (this.nonGUIParams.initialTrackingAnchor) {
       // Establish the analytic lock before the first render, rather than

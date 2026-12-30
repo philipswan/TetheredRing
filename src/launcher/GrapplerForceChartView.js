@@ -11,7 +11,7 @@ const curves = [
 // The isolated scene shares the normal XY chart, layout controls and video overlay.
 // Only its data source and initial time window differ from launch telemetry.
 export class GrapplerForceChartView {
-  constructor(store, gui, container, launch, rangeChanged = null) {
+  constructor(store, gui, container, launch, rangeChanged = null, savedParameters = {}) {
     Object.assign(this, { store, gui, container, launch, rangeChanged })
     this.domain = { start: 0, end: launch.endTime }
     for (const [key, value] of Object.entries({
@@ -19,7 +19,10 @@ export class GrapplerForceChartView {
       chartStartTime: this.domain.start, chartEndTime: this.domain.end,
       chartLeft: 32, chartTop: 60, chartWidth: 43, chartHeight: 37,
       chartGroupByUnits: true, chartHiddenCurves: '[]',
-    })) store.set(key, value)
+    })) {
+      // App has already restored any explicit settings from a copied view.
+      if (!Object.hasOwn(savedParameters, key)) store.set(key, value)
+    }
     store.derive()
     this.overlays = new Overlays(container.clientWidth, container.clientHeight)
     this.chart = this.overlays.xyChart

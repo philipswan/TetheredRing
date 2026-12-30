@@ -89,6 +89,7 @@ class InstancedParts extends THREE.Group {
     for (const shape of this.shapes) {
       const mesh = new THREE.InstancedMesh(shape.geometry, shape.material, Math.max(1, shape.count))
       mesh.count = shape.count
+      shape.visibleCount = shape.count
       mesh.name = this.name
       mesh.castShadow = this.castShadow
       mesh.frustumCulled = false // its bounding sphere would have to follow the parts every frame
@@ -109,6 +110,10 @@ class InstancedParts extends THREE.Group {
     const instance = this.instances[id]
     if (instance.visible === visible) return
     instance.visible = visible
+    // An inspection can hide every instance of a pad shape. Avoid submitting
+    // the whole mesh just to draw zero-scale triangles.
+    instance.shape.visibleCount += visible ? 1 : -1
+    instance.shape.mesh.visible = instance.shape.visibleCount > 0
     this._write(instance, visible ? instance.matrix : _hidden)
   }
 
@@ -599,6 +604,9 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     const hardwareWanted = recording || g.hardwareLod.onScreenPixels >= g.hardwareLod.pixelLevels[0].minPixels / 2
     if (!padsWanted && !hardwareWanted) return
     const activeGrapplers = Math.min(numGrapplers, g.numGrapplers)
+    const inspection = om.userData.grapplerInspection
+    const firstSlot = inspection?.firstSlot ?? 0
+    const endSlot = inspection ? Math.min(activeGrapplers, firstSlot + inspection.nSlots) : activeGrapplers
 
     // Engage the grapplers only if we're on the part of the curve path that has the twin-screws (not
     // while still leaving the terminal)
@@ -620,14 +628,19 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     // applied by the per-frame rotations below).
     const onRamp = v.motion && distanceToSledAft >= v.motion.horizontalLength
     const regenKey = `${onRamp ? 'ramp' : 'horizontal'}:` + Math.floor(Math.log(Math.max(1e-3, poseSpeed)) / GRAPPLER_REGEN_RELATIVE_SPEED_STEP)
-    const geometryKeys = Array.from({ length: activeGrapplers }, (_, i) => `${regenKey}:${grapplerThreadStarts[i]}:${grapplerFaceMix[i]}`)
-    if (padsWanted && geometryKeys.some((key, i) => g.keys[i] !== key)) {
+    // All slots participate in the pose and load solution above. Only rebuild
+    // the meshes in view, retaining their absolute slot indices and phase.
+    const geometryKey = i => `${regenKey}:${grapplerThreadStarts[i]}:${grapplerFaceMix[i]}`
+    let firstChanged = firstSlot
+    while (firstChanged < endSlot && g.keys[firstChanged] === geometryKey(firstChanged)) firstChanged++
+    if (padsWanted && firstChanged < endSlot) {
       const keySpeed = Math.exp(Math.floor(Math.log(Math.max(1e-3, poseSpeed)) / GRAPPLER_REGEN_RELATIVE_SPEED_STEP) * GRAPPLER_REGEN_RELATIVE_SPEED_STEP)
       const keyDistance = v.motion ? screwGeometryDistance(v.motion, keySpeed, distanceToSledAft) : (Math.abs(acceleration) > 1e-9) ? Math.max(0, (keySpeed**2 - initialVelocity**2) / (2 * acceleration)) : distanceToSledAft
       const geometryRear = makeInfo(keyDistance, 0, -1), geometryFront = makeInfo(keyDistance, 0, 1)
-      for (let i = 0, grapplerDistance = firstGrapplerDistance; i<activeGrapplers; i++, grapplerDistance += grapplerSpacing) {
-        const mix = grapplerFaceMix[i], key = geometryKeys[i]
+      for (let i = firstChanged; i < endSlot; i++) {
+        const mix = grapplerFaceMix[i], key = geometryKey(i)
         if (g.keys[i] === key) continue
+        const grapplerDistance = firstGrapplerDistance + i * grapplerSpacing
         const build = (info, side) => {
           info.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor)
           return new SledGrapplerGeometry(
@@ -660,9 +673,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     let padInstance = 0
     let hardwareInstance = 0
     for (let grapplerIndex = 0; grapplerIndex < g.numGrapplers; grapplerIndex++) {
-      const active = grapplerIndex < activeGrapplers
-      const inspection=om.userData.grapplerInspection
-      const displayed=!inspection||(grapplerIndex>=inspection.firstSlot&&grapplerIndex<inspection.firstSlot+inspection.nSlots)
+      const active = grapplerIndex >= firstSlot && grapplerIndex < endSlot
       let offset, pose, threadPitch
       let padLiftActuation, padRadialActuation, padTwistActuation, padLiftActuationThetaComponent, padLiftActuationYComponent
       if (active) {
@@ -701,7 +712,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
         for (const leftRightSign of SIDES) {
           // Pad
           const padId = g.pads.instanceIds[padInstance++]
-          g.pads.setVisibleAt(padId, active && displayed)
+          g.pads.setVisibleAt(padId, active)
           if (active && padsWanted) {
             _object.position.copy(padPoint(_p0, leftRightSign, rOffset))
             _object.quaternion.identity()
@@ -719,10 +730,10 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
           for (let io = 0; io < INNER_MIDDLE_OUTER.length; io++) {
             const ids = g.hardware.instanceIds
             const pivotId = ids[hardwareInstance++], postId = ids[hardwareInstance++], strutId = ids[hardwareInstance++], cylinderId = ids[hardwareInstance++]
-            g.hardware.setVisibleAt(pivotId, active && displayed)
-            g.hardware.setVisibleAt(postId, active && displayed && io === 0) // the post is the same for all three joints
-            g.hardware.setVisibleAt(strutId, active && displayed)
-            g.hardware.setVisibleAt(cylinderId, active && displayed)
+            g.hardware.setVisibleAt(pivotId, active)
+            g.hardware.setVisibleAt(postId, active && io === 0) // the post is the same for all three joints
+            g.hardware.setVisibleAt(strutId, active)
+            g.hardware.setVisibleAt(cylinderId, active)
             if (!active || !hardwareWanted) continue
             const { pivot, base } = armGeometry.arms[io]
             g.hardware.setMatrixAt(pivotId, _matrix.makeTranslation(pivot))
