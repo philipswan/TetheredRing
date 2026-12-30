@@ -34,20 +34,23 @@ export default async function({page,screenshot}) {
   const recoveryEnd=a.launchSystem.launchSimTime('virtualAdaptiveNuts',0,a.launchSystem.inlineNutStorage.stopTime)
   return {different,maxDelta,region:{left,right,top,bottom},nSlots:v.state.nSlots,components,initialSpan,
    time,playhead:a.shots.playhead,shotEnd:a.shots.simTimeAt(a.shots.duration),recoveryEnd,
+   speed:a.shots.playbackSpeed,sliders:v.launch.nut.axialTravel,position:a.camera3d.position.toArray(),target:a.camera.controls.target.toArray(),
    restored:[restored.dot(rightward),restored.dot(f.forward),restored.dot(f.upward)],paused:a.clock.time===time}
  })
  console.log(JSON.stringify(result))
- const length=Math.hypot(8,9,7),expected=[8/length,-9/length,7/length]
- assert.equal(result.nSlots,5)
- assert.ok(Math.abs(result.time-26.233333333333334)<1e-6)
+ const expected=[-1703389.057,2127598.785,-5763820.244]
+ assert.equal(result.nSlots,59)
+ assert.equal(result.speed,0.1)
+ assert.equal(result.sliders,true)
+ assert.ok(Math.abs(result.time-26.97176333333334)<1e-6)
  assert.ok(Math.abs(result.playhead)<1e-6)
  assert.ok(Math.abs(result.shotEnd-result.recoveryEnd)<1e-6)
  assert.ok(result.different>500,'Screws must visibly change pixels in the area between panels, not merely have visible=true')
  assert.ok(result.paused)
  for(let i=0;i<3;i++){
-  assert.ok(Math.abs(result.components[i]-expected[i])<.002,'Default camera must match the subsystem local viewing direction')
-  assert.ok(Math.abs(result.restored[i]-expected[i])<.002,'Fit view must recover the reference angle')
+  assert.ok(Math.abs(result.position[i]-expected[i])<.05,'Camera must match the saved screw-entry view')
+  assert.ok(Math.abs(result.restored[i]-result.components[i])<.002,'Fit view must recover the reference angle')
  }
- assert.ok(Math.abs(result.initialSpan-2*length*Math.tan(Math.PI/8))<.001)
+ assert.ok(Math.abs(result.initialSpan-11.53865465)<.001)
  await screenshot('visible-screws-reference-camera')
 }

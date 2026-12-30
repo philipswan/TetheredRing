@@ -91,7 +91,6 @@ export function createGrapplerLaunchPlayback(params) {
   const count = nut.adaptiveNutNumGrapplers
   if (!(count > 0)) throw new Error('Grappler playback requires at least one grappler slot.')
   const spacing = p('adaptiveNutGrapplerLength') / count
-  const first = (p('adaptiveNutBodyLength') - p('adaptiveNutGrapplerLength')) / 2
   const root = p('launcherMassDriverScrewShaftOuterRadius'), tip = p('launcherMassDriverScrewThreadRadius')
   const inner = root + p('adaptiveNutShaftToGrapplerPad'), padRadius = (inner + tip) / 2
   const phaseAt = distance => 2 * Math.PI * nut.screwRevolutionsPerSecond *
@@ -131,7 +130,7 @@ export function createGrapplerLaunchPlayback(params) {
     const engagedSlots = poses.grapplerPoses.filter((pose, index) => pose.attached &&
       poses.grapplerFaceMix[index] === (forwardForce < 0 ? 1 : 0)).length
     const offset = poses.grapplerOffset[requestedSlot]
-    const slotDistance = first + (requestedSlot + 0.5) * spacing
+    const slotDistance = poses.slotDistances[requestedSlot]
     const centre = state.s + offset.y
     const start = Math.max(screwStartDistance, centre - 1)
     const end = Math.min(motion.screwEndDistance, centre + 1)

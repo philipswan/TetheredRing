@@ -34,6 +34,8 @@ test('main-renderer mounting shafts follow actual instanced pad edges through dr
     assert.equal(models.length, 1)
     const model = models[0], nut = new virtualAdaptiveNut(0, 0)
     const { pads, hardware } = model.grappler
+    const partsPerPad = hardware.instanceIds.length / pads.instanceIds.length
+    const partsPerJoint = partsPerPad / 3
     assert.equal(pads.mounts.length, p('adaptiveNutNumGrapplers'))
     const profile = engineeringFlightProfile(params)
     const radialCount = screwProfileRadii(profile,
@@ -58,7 +60,7 @@ test('main-renderer mounting shafts follow actual instanced pad edges through dr
       for (let slot = 0; slot < count; slot++) for (let row = 0; row < 2; row++) for (let side = 0; side < 2; side++) {
         const padNumber = slot * 4 + row * 2 + side
         const pad = pads.instances[pads.instanceIds[padNumber]]
-        const post = hardware.instances[hardware.instanceIds[padNumber * 12 + 1]]
+        const post = hardware.instances[hardware.instanceIds[padNumber * partsPerPad + 1]]
         assert.ok(pad.visible && post.visible)
         const padMatrix = new Matrix4(), postMatrix = new Matrix4()
         pad.shape.mesh.getMatrixAt(pad.index, padMatrix)
@@ -80,7 +82,7 @@ test('main-renderer mounting shafts follow actual instanced pad edges through dr
         nearVector(postOrigin, outer, `${label} shaft start`, pointTolerance)
         nearVector(postAxis, padAxis, `${label} shaft direction`)
         for (let joint = 0; joint < 3; joint++) {
-          const pivot = hardware.instances[hardware.instanceIds[padNumber * 12 + joint * 4]]
+          const pivot = hardware.instances[hardware.instanceIds[padNumber * partsPerPad + joint * partsPerJoint]]
           const pivotMatrix = new Matrix4()
           pivot.shape.mesh.getMatrixAt(pivot.index, pivotMatrix)
           const relative = new Vector3().setFromMatrixPosition(pivotMatrix).sub(outer)

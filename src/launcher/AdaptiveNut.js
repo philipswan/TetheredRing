@@ -9,12 +9,14 @@ import { quaternionFromFrame } from '../curves/SuperCurves.js'
 import { MovingVirtualObject, curveFrameAtTime, parameterSignature } from './VirtualObject.js'
 import { PixelLOD } from '../scene/PixelLOD.js'
 import { grapplerPose, followingAngle, grapplerSequencingModes,
-  grapplerRepositionTiming, gripTimeBoundary, gripCycleAllowed, alignGripCycle } from './grapplerPlacement.js'
+  grapplerRepositionTiming, gripTimeBoundary, gripCycleAllowed, alignGripCycle,
+  grapplerHopFlights, alignEntryStrip, stripGripBudget } from './grapplerPlacement.js'
 import { SubPixelFade, withSubPixelFade } from '../scene/SubPixelFade.js'
 import { GrapplerLatticePlan, effectivePhase } from './grapplerLattice.js'
 import { GrapplerFaceHandoffPlan, blendGrapplerPlacement } from './grapplerFaceHandoff.js'
 import { grapplerArmGeometry, grapplerArmAttachments } from './grapplerArmGeometry.js'
 import { grapplerPadMount } from './grapplerPadMount.js'
+import { planGrapplerSlides } from './grapplerAxialTravel.js'
 
 const MODEL_FORWARD = new THREE.Vector3(0, 1, 0) // The direction that the model considers "forward"
 const MODEL_UPWARD = new THREE.Vector3(0, 0, 1)  // The direction that the model considers "upward"
@@ -25,7 +27,7 @@ const MODEL_UPWARD = new THREE.Vector3(0, 0, 1)  // The direction that the model
 const GRAPPLER_ROWS = [0.5, 0] // midwayRotation for the top and bottom rows
 const SIDES = [-1, 1]          // leftRightSign
 const INNER_MIDDLE_OUTER = grapplerArmAttachments
-const HARDWARE_PARTS = ['pivot', 'post', 'strut', 'cylinder']
+const HARDWARE_PARTS = ['pivot', 'post', 'strut', 'cylinder', 'slider']
 // A grappler's angle (radians, from the middle of its travel, fixed to the nut, within [-pi, pi)) if
 // following the nearest flight, comes from followingAngle in grapplerPlacement.js.
 
@@ -177,9 +179,16 @@ export class adaptiveNutModel {
 
     // Shared by every pooled nut (y-axis is forward, z-axis is up).
     const bodyGeometry = createAdaptiveNutBodyGeometry(dParamWithUnits)
+    // The rail enclosure can make the side walls wider than adaptiveNutWidth.
+    bodyGeometry.computeBoundingBox()
+    const bodyHalfWidth = bodyGeometry.boundingBox.max.x
     bodyGeometry.userData.shared = true
     const bodyMaterial = new THREE.MeshPhongMaterial({color: launchBodyColors.adaptiveNut})
     const hardwareMaterial = new THREE.MeshPhongMaterial({color: 0x7f3f00})
+    const slotMaterial = new THREE.MeshPhongMaterial({color: 0x252b30})
+    const slotHeight = 2.4 * cylinderRadius
+    const slotGeometry = new THREE.BoxGeometry(.012, grapplerLength, slotHeight)
+    slotGeometry.userData.shared = true
     // Pad colour comes from per-instance colours (engaged green / disengaged red).
     const padMaterial = new THREE.MeshPhongMaterial({color: 0xffffff})
 
@@ -191,6 +200,7 @@ export class adaptiveNutModel {
       post: new THREE.CylinderGeometry(ballJointRadius/2, ballJointRadius/2, postLength, 16, 1).translate(0, postLength/2, 0),
       strut: new THREE.CylinderGeometry(cylinderRadius/2, cylinderRadius/2, strutLength, 16, 1).translate(0, strutLength/2, 0),
       cylinder: new THREE.CylinderGeometry(cylinderRadius, cylinderRadius, strutLength, 16, 1).translate(0, strutLength/2, 0),
+      slider: new THREE.BoxGeometry(.05, 2 * cylinderRadius, slotHeight),
     }
     for (const g of Object.values(hardwareGeometries)) g.userData.shared = true // used by every pooled nut
     // Each part fades by its thickness: the ball joints like a dot, the rest like a line.
@@ -199,9 +209,11 @@ export class adaptiveNutModel {
       post: { size: ballJointRadius, exponent: 1 },
       strut: { size: cylinderRadius, exponent: 1 },
       cylinder: { size: 2 * cylinderRadius, exponent: 1 },
+      slider: { size: slotHeight, exponent: 2 },
     }
     const hardwareMaterials = Object.fromEntries(HARDWARE_PARTS.map(part =>
       [part, withSubPixelFade(hardwareMaterial.clone(), hardwareFade[part])]))
+    hardwareMaterials.slider.color.setHex(0xb5cad7)
     // The nut's on-screen width (px) at which a part of this size has faded out.
     const fadedOutAt = ({ size, exponent }) => (size > 0)
       ? width / size * SubPixelFade.minimumPixels(1.5, exponent === 1 ? FADED_OUT_LINE_OPACITY : FADED_OUT_OPACITY, exponent)
@@ -240,6 +252,16 @@ export class adaptiveNutModel {
       body.name = 'adaptiveNut_body'
       body.castShadow = true
       nut.add(body)
+      for (const side of SIDES) for (const row of GRAPPLER_ROWS) for (const { anchor } of INNER_MIDDLE_OUTER) {
+        const slot = new THREE.Mesh(slotGeometry, slotMaterial)
+        slot.name = 'adaptiveNut_pistonSlot'
+        slot.position.set(side * (bodyHalfWidth + .006),
+          bodyLength / 2 - p('adaptiveNutForwardsOffset'),
+          p('launcherMassDriverScrewUpwardsOffset') - p('adaptiveNutUpwardsOffset') +
+          (row === .5 ? -1 : 1) * (p('adaptiveNutIntraAnchorUpwardsSeparation') +
+            anchor * p('adaptiveNutInterAnchorUpwardsSeparation')))
+        body.add(slot)
+      }
 
       // Pads: geometry i is grappler i, geometry numGrapplers + i its mirror image.
       const pads = new InstancedParts(padFadedMaterial, { colors: true })
@@ -280,7 +302,7 @@ export class adaptiveNutModel {
       hardwareLod.name = 'adaptiveNut_hardwareLod'
       hardwareLod.addLevel(hardwareMinPixels, hardware)
       nut.add(padsLod, hardwareLod)
-      nut.grappler = { pads, hardware, padsLod, hardwareLod, numGrapplers, keys: [] }
+      nut.grappler = { pads, hardware, padsLod, hardwareLod, numGrapplers, bodyHalfWidth, keys: [] }
 
       nut.scale.copy(scaleFactor)
       nut.visible = false
@@ -385,6 +407,13 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     v.padLiftActuation = p('adaptiveNutGrapplerPadLiftAwayDistance')
     v.switchoverTime = p('adaptiveNutGrapplerSwitchoverTime')
     v.minimumGripTime = p('adaptiveNutGrapplerMinimumGripTime')
+    v.axialTravel = p('adaptiveNutGrapplerAxialTravel')
+    v.slideSettings = { maxSpeed: p('adaptiveNutGrapplerMaxSlideSpeed'),
+      maxGapSpeed: p('adaptiveNutGrapplerMaxGapSpeed'),
+      holdTime: p('adaptiveNutGrapplerSlideHoldTime'), transitionTime: p('adaptiveNutGrapplerSlideTransitionTime') }
+    v.slidePlan = undefined
+    v.carriageMinSpacing = 2 * Math.max(p('adaptiveNutGrapplerCylinderRadius'), p('adaptiveNutGrapplerBallJointRadius')) + .01
+    v.screwEntrySpeed = p('launcherMassDriver2InitialVelocity')
     v.gripBoundaries = { drive: [], brake: [] }
     // Which algorithm sequences the grapplers (see grapplerPlacement.js), and the 'original' algorithm's
     // switchover portions.
@@ -503,6 +532,27 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     return { f, position, centre, forward, upward, rightward, orientation }
   }
 
+  static axialSpacing(distance, speed, index = 0) {
+    const v = virtualAdaptiveNut
+    const nominal = v.adaptiveNutGrapplerLength / v.adaptiveNutNumGrapplers
+    if (v.slidePlan === undefined) {
+      v.slidePlan = null
+      if (v.axialTravel && v.sequencingMode === grapplerSequencingModes.OriginalConstantRate && v.motion) {
+        const entryTime = (v.screwEntrySpeed - v.launcherMassDriver1InitialVelocity) / v.motion.acceleration
+        const starts = v.threadLayout.startsAt(v.screwStartDistance)
+        v.slidePlan = planGrapplerSlides({ ...v.slideSettings, nominal, minimum: v.carriageMinSpacing,
+          flightFrequency: starts * Math.abs(v.screwRevolutionsPerSecond),
+          padRimSpeed: Math.PI * Math.abs(v.screwRevolutionsPerSecond) *
+            (v.launcherMassDriverScrewShaftOuterRadius + v.shaftToGrapplerPad + v.launcherMassDriverScrewThreadRadius),
+          hopFlights: grapplerHopFlights(starts, v.adaptiveNutGrapplerMaxRangeOfMotion), switchoverTime: v.switchoverTime,
+          entrySpeed: v.screwEntrySpeed, acceleration: v.motion.acceleration, slots: v.adaptiveNutNumGrapplers,
+          driveTime: v.motion.horizontalTime - entryTime, minimumGripTime: v.minimumGripTime })
+      }
+    }
+    return v.slidePlan?.at(distance >= v.motion.horizontalLength ? Infinity : speed, index)
+      ?? { spacing: nominal, velocity: 0, correction: 0 }
+  }
+
   static gripBoundary(i, distance, braking) {
     const v = virtualAdaptiveNut, motion = v.motion
     const cache = braking ? v.gripBoundaries.brake : v.gripBoundaries.drive
@@ -511,7 +561,12 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
       const state = screwStateAtTime(motion, time)
       const info = v.placementInfo(state.s, 0, braking ? 1 : -1)
       info.nutSpeed = state.v
-      info.generatePlacementInfo(distance, v.adaptiveNutGrapplerRangeFactor)
+      // A parked neighbour can start circling before the moving group
+      // has settled. Evaluate its actual mount position and relative speed.
+      const index = i - (v.adaptiveNutNumGrapplers - 1) / 2
+      const slot = v.axialSpacing(state.s, state.v, index)
+      const offset = index * (slot.spacing - v.adaptiveNutGrapplerLength / v.adaptiveNutNumGrapplers)
+      info.generatePlacementInfo(distance + offset, v.adaptiveNutGrapplerRangeFactor, undefined, slot.velocity, v.axialTravel)
       const timing = grapplerRepositionTiming(info, v.switchoverTime, v.padLiftPortion, v.padTwistPortion)
       if (!timing) return null
       return { ...timing, turns: info.contactTurns(time), direction: Math.sign(info.rotationRate) }
@@ -521,7 +576,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     const from = braking ? motion.brakingStartTime :
       screwStateAtDistance(motion, Math.max(0, v.screwStartDistance - distance)).t
     const to = braking ? screwStateAtDistance(motion, motion.screwEndDistance - distance).t : motion.horizontalTime
-    return cache[i] = gripTimeBoundary(sampleAt, from, to, braking, v.minimumGripTime)
+    return cache[i] = gripTimeBoundary(sampleAt, from, to, braking, v.minimumGripTime, v.axialTravel)
   }
 
   // Shared by model placement and telemetry: no approximate switchover formulas in the chart.
@@ -546,24 +601,66 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     const grapplerFaceMix = []
     const checkGrip = v.sequencingMode === grapplerSequencingModes.OriginalConstantRate &&
       v.minimumGripTime > 0 && Number.isFinite(v.motion?.screwEndTime)
-    const time = checkGrip ? screwStateAtDistance(v.motion, distanceToSledAft).t : 0
+    const time = checkGrip || (v.axialTravel && v.motion) ? screwStateAtDistance(v.motion, distanceToSledAft).t : 0
     const braking = checkGrip && time >= v.motion.brakingStartTime
     // Restore the whole turns lost to the renderer's modulo-one screw angle.
     const screwTurns = additionalRotation + Math.round(launchTurn + deltaT * v.screwRevolutionsPerSecond - additionalRotation)
-    for (let i = 0, grapplerDistance = firstGrapplerDistance; i<numGrapplers; i++, grapplerDistance += grapplerSpacing) {
-      info.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor)
+    const { spacing } = v.axialSpacing(distanceToSledAft, speed)
+    const slides = v.slidePlan
+    const slotDistances = []
+    const acceleration = v.motion?.acceleration ?? 0
+    const rps = v.screwRevolutionsPerSecond
+    const entryStarts = slides ? v.threadLayout.startsAt(v.screwStartDistance) : 0
+    const centerTurns = slides ? screwTurns - rps * (time + 2 * v.launcherMassDriver1InitialVelocity / acceleration) : 0
+    const centerFlight = Math.round(centerTurns * entryStarts)
+    const hopFlights = grapplerHopFlights(entryStarts, v.adaptiveNutGrapplerMaxRangeOfMotion)
+    const joinStrip = hopFlights > 1 && v.switchoverTime <= stripGripBudget *
+      (v.motion.horizontalTime - (v.screwEntrySpeed - v.launcherMassDriver1InitialVelocity) / acceleration)
+    // Compute the contact-face correction on the entry helix. Hold it
+    // constant before pickup, then ease it out as the pads start circling.
+    const referenceSpeed = slides?.circlingAtEntry ? v.screwEntrySpeed :
+      slides && Math.min(slides.holdSpeed, Math.max(slides.lockSpeed, speed))
+    const referenceTime = slides && (referenceSpeed - v.launcherMassDriver1InitialVelocity) / acceleration
+    const reference = slides && distanceToSledAft < v.motion.horizontalLength && speed < slides.holdSpeed + acceleration * slides.transitionTime
+      ? makeInfo(screwStateAtTime(v.motion, referenceTime).s, 0, -1) : null
+    for (let i = 0; i < numGrapplers; i++) {
+      const index = i - (numGrapplers - 1) / 2
+      const nominalDistance = firstGrapplerDistance + i * grapplerSpacing
+      const slot = v.axialSpacing(distanceToSledAft, speed, index)
+      let grapplerDistance = nominalDistance + index * (slot.spacing - grapplerSpacing)
+      const carriageSpeed = slot.velocity
+      const dt = slides ? Math.max(-slides.group, Math.min(slides.group, index)) * slides.interval : 0
+      const entryTurns = slides ? centerFlight / entryStarts - dt * rps : 0
+      if (reference && slot.correction) {
+        const target = (v.adaptiveNutBodyLength - grapplerSpacing) / 2 + dt * (referenceSpeed + acceleration * dt / 2)
+        reference.generatePlacementInfo(target, v.adaptiveNutGrapplerRangeFactor, entryStarts)
+        const residual = reference.contactTurns(referenceTime) + screwTurns - time * rps - entryTurns
+        grapplerDistance += slot.correction * residual * (referenceSpeed + acceleration * dt) / rps
+      }
+      info.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor, undefined, carriageSpeed, v.axialTravel)
+      const entryGrip = slides && Math.abs(index) <= slides.group && info.threadStarts === entryStarts && Number.isInteger(index)
+      slotDistances.push(grapplerDistance + info.grapplerMidOffset)
       const transfer = facePlan?.state(i, deltaT)
       const mix = transfer ? transfer.mix : info.contactSide > 0 ? 1 : 0
       const ctx = { info, i, deltaT, plan, screwTurns, switchoverTime: v.switchoverTime, padLiftPortion: v.padLiftPortion, padTwistPortion: v.padTwistPortion }
+      if (entryGrip) {
+        if (joinStrip) alignEntryStrip(ctx, centerFlight, entryTurns, hopFlights, time < v.motion.horizontalTime,
+          slides.circlingAtEntry && Math.abs(index) > slides.inner)
+        else ctx.screwTurns -= entryTurns
+      }
       if (checkGrip) ctx.allowCycle = (pad, timing) => {
-        const entry = v.gripBoundary(i, grapplerDistance, false)
-        alignGripCycle(entry, time, pad, timing, screwTurns)
-        const boundary = braking ? v.gripBoundary(i, grapplerDistance, true) : entry
-        return gripCycleAllowed(boundary, braking, time, pad, timing)
+        if (entryGrip) {
+          if (!braking) return speed >= slides.lockSpeed
+        } else {
+          const entry = v.gripBoundary(i, nominalDistance, false)
+          alignGripCycle(entry, time, pad, timing, screwTurns, centerFlight)
+          if (!braking) return gripCycleAllowed(entry, false, time, pad, timing)
+        }
+        return gripCycleAllowed(v.gripBoundary(i, nominalDistance, true), true, time, pad, timing)
       }
       let transferAngle
       if (front) {
-        front.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor)
+        front.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor, undefined, carriageSpeed, v.axialTravel)
         // The nearest contact can be on a different flight on the braking
         // face. Interpolate the two poses instead of wrapping mid-transfer.
         if (v.sequencingMode === grapplerSequencingModes.OriginalConstantRate && transfer.swing > 0 && transfer.swing < 1) {
@@ -593,7 +690,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     }
     if (facePlan) facePlan.assertSupport(deltaT, grapplerPoses)
 
-    return { info, grapplerOffset, grapplerPoses, grapplerThreadPitch, grapplerThreadStarts, grapplerFaceMix }
+    return { info, grapplerOffset, grapplerPoses, grapplerThreadPitch, grapplerThreadStarts, grapplerFaceMix, spacing, slotDistances }
   }
 
   placeAndOrientModel(om, refFrame) {
@@ -634,10 +731,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     // only lined up with the thread when rps * spacing * threadStarts was a whole number.)
     const additionalRotation = (adjustedTimeSinceStart * screwRevolutionsPerSecond) % 1
 
-    const bodyLength = v.adaptiveNutBodyLength
     const grapplerLength = v.adaptiveNutGrapplerLength
-    const firstGrapplerDistance = (bodyLength-grapplerLength) / 2
-    const grapplerSpacing = (numGrapplers > 0) ? grapplerLength / numGrapplers : 0
 
     const makeInfo = (distance, rotation, side = tram.screwContactSide(layout.motion, distance)) => v.placementInfo(distance, rotation, side)
 
@@ -668,7 +762,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     // linear-motor section. Pose every pad at the actual current position.
     const poseDistance = distanceToSledAft
     const poseSpeed = speed
-    const { info, grapplerOffset, grapplerPoses, grapplerThreadPitch, grapplerThreadStarts, grapplerFaceMix } =
+    const { info, grapplerOffset, grapplerPoses, grapplerThreadPitch, grapplerThreadStarts, grapplerFaceMix, slotDistances } =
       v.grapplerStateAt(poseDistance, additionalRotation, deltaT, launchTurn, onScrews, poseSpeed)
 
     // Regenerate the pad geometry deterministically: the key depends only on the nut's speed (a pure
@@ -689,7 +783,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
       for (let i = firstChanged; i < endSlot; i++) {
         const mix = grapplerFaceMix[i], key = geometryKey(i)
         if (g.keys[i] === key) continue
-        const grapplerDistance = firstGrapplerDistance + i * grapplerSpacing
+        const grapplerDistance = slotDistances[i] - geometryRear.grapplerMidOffset
         const build = (info, side) => {
           info.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor)
           return new SledGrapplerGeometry(
@@ -723,6 +817,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     let hardwareInstance = 0
     for (let grapplerIndex = 0; grapplerIndex < g.numGrapplers; grapplerIndex++) {
       const active = grapplerIndex >= firstSlot && grapplerIndex < endSlot
+      const carriageY = slotDistances[grapplerIndex]
       let offset, pose, threadPitch
       let padLiftActuation, padRadialActuation, padTwistActuation, padLiftActuationThetaComponent, padLiftActuationYComponent
       if (active) {
@@ -773,24 +868,29 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
           }
           // Ball joints, posts, piston rods and cylinders
           const armGeometry = active && hardwareWanted ? grapplerArmGeometry(v.armParams, {
-            radius: rOffset, y: yOffset, anchorY: offset.y, angle: thetaOffset, side: leftRightSign, row: midTheta,
+            radius: rOffset, y: yOffset, anchorY: v.axialTravel ? carriageY : offset.y,
+            angle: thetaOffset, side: leftRightSign, row: midTheta,
             padMount: g.pads.mounts[grapplerIndex], padTwist: padTwistActuation,
           }) : null
           for (let io = 0; io < INNER_MIDDLE_OUTER.length; io++) {
             const ids = g.hardware.instanceIds
             const pivotId = ids[hardwareInstance++], postId = ids[hardwareInstance++], strutId = ids[hardwareInstance++], cylinderId = ids[hardwareInstance++]
+            const sliderId = ids[hardwareInstance++]
             g.hardware.setVisibleAt(pivotId, active)
             g.hardware.setVisibleAt(postId, active && io === 0) // the post is the same for all three joints
             g.hardware.setVisibleAt(strutId, active)
             g.hardware.setVisibleAt(cylinderId, active)
+            g.hardware.setVisibleAt(sliderId, active)
             if (!active || !hardwareWanted) continue
             const { pivot, base } = armGeometry.arms[io]
+            base.x = v.sidewaysOffset + leftRightSign * (g.bodyHalfWidth + .025)
             g.hardware.setMatrixAt(pivotId, _matrix.makeTranslation(pivot))
             if (io === 0) {
               g.hardware.setMatrixAt(postId, pointAlongMatrix(armGeometry.postStart, armGeometry.postEnd))
             }
             g.hardware.setMatrixAt(strutId, pointAlongMatrix(pivot, base))      // piston rod: joint -> anchor
             g.hardware.setMatrixAt(cylinderId, pointAlongMatrix(base, pivot))   // piston cylinder: anchor -> joint
+            g.hardware.setMatrixAt(sliderId, _matrix.makeTranslation(base))
           }
         }
       }

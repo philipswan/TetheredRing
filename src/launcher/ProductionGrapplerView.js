@@ -8,6 +8,7 @@ import {startBracketEngineeringView} from './BracketEngineeringView.js'
 import {GrapplerForceChartView} from './GrapplerForceChartView.js'
 import {sampleGrapplerPeakForce} from './grapplerForceScale.js'
 import {productionGrapplerLoadAt} from './grapplerLoadSampling.js'
+import {screwStateAtTime} from './rampMotion.js'
 
 // Adapts the solved production launcher to the existing chart interface. No
 // second trajectory, recovery solver, geometry factory or pose planner is built.
@@ -19,17 +20,18 @@ export function productionGrapplerChartSource(app) {
     atTime(time){return productionGrapplerLoadAt(app.d,l,nut,time)}}
 }
 
-// Same local viewing direction and projected scale as the subsystem's
-// perspective camera at (8,-9,7), with a 45-degree vertical field of view.
-const initialSpan=2*Math.hypot(8,9,7)*Math.tan(Math.PI/8)
-const initialCameraOffset=f=>new THREE.Vector3().crossVectors(f.forward,f.upward).multiplyScalar(8)
-  .addScaledVector(f.forward,-9).addScaledVector(f.upward,7).normalize().multiplyScalar(300)
+// Saved screw-entry view, expressed in the nut's local frame so Fit view
+// also restores the angle farther along the track.
+const initialSpan=11.538654652816179
+const initialCameraOffset=f=>new THREE.Vector3().crossVectors(f.forward,f.upward).multiplyScalar(241.59344)
+  .addScaledVector(f.forward,1.49457).addScaledVector(f.upward,177.8488)
 
 export async function startProductionGrapplerView(app) {
+  app.shots.setPlaybackSpeed(0.1)
   const hooks={initialCameraOffset,initialPosition:app.clock.time},view=await startBracketEngineeringView(app,{title:'Grappler engineering',showScrews:true,showTubes:false,showBrackets:false,span:initialSpan,pinTargetToCurve:false,hooks})
   view.gui.hide()
   const gui=new GUI({title:'Grappler engineering'}),store=app.store
-  const state={slotNumber:Math.floor(app.d.adaptiveNutNumGrapplers.value/2)+1,nSlots:15,showBody:false,
+  const state={slotNumber:Math.floor(app.d.adaptiveNutNumGrapplers.value/2)+1,nSlots:59,showBody:false,
     showScrews:true,screwOpacity:1,showRails:false,time:app.clock.time,span:initialSpan}
   Object.assign(state,app.initialView?.inspection?.state?.grappler ?? {})
   const getInspection=app.getInspectionViewState,getAnimation=app.getAnimationState,setAnimation=app.setAnimationState
@@ -68,6 +70,17 @@ export async function startProductionGrapplerView(app) {
     .name('Grappler mode').onChange(()=>parametersChanged())
   playback.add(store.values,'adaptiveNutGrapplerMinimumGripTime',0,10,.01)
     .name('Minimum grip time (s)').onFinishChange(()=>parametersChanged())
+  playback.add(store.values,'adaptiveNutGrapplerAxialTravel')
+    .name('Longitudinal grappler sliders').onChange(()=>parametersChanged())
+  for(const [key,label,step=.1] of [
+    ['adaptiveNutGrapplerMaxGapSpeed','Slider-to-slider speed limit (m/s)',.001],
+    ['adaptiveNutGrapplerMaxSlideSpeed','Speed limit relative to nut (m/s)',.001],
+    ['adaptiveNutGrapplerSlideHoldTime','Initial slide hold (s)'],
+    ['adaptiveNutGrapplerSlideTransitionTime','Slide transition (s)'],
+  ]){
+    const {min,max}=store.definitions[key]
+    playback.add(store.values,key,min,max,step).name(label).onFinishChange(()=>parametersChanged())
+  }
   const slot=playback.add(state,'slotNumber',1,app.d.adaptiveNutNumGrapplers.value,1).name('Center Grappler Slot').listen().onChange(()=>refreshSelection())
   const count=playback.add(state,'nSlots',1,app.d.adaptiveNutNumGrapplers.value,1).name('nSlots').onChange(()=>refreshSelection({recenter:false}))
   const timeControl=playback.add(state,'time',0,launch.endTime,.001).name('Launch time (s)').listen().onChange(t=>{
@@ -124,10 +137,16 @@ export async function startProductionGrapplerView(app) {
   hooks.inspectionPosition=()=>app.planetCoordSys.worldToLocal(app.camera.controls.target.clone())
   hooks.inspectionRange=range=>Math.max(range,Math.hypot(view.camera.right-view.camera.left,view.camera.top-view.camera.bottom)/(2*view.camera.zoom)+app.d.launcherMassDriverScrewRoughLength.value)
   hooks.cacheKey=()=>trackedSlot
-  hooks.adjustTrackedFrame=f=>{
-    const p=app.d,count=p.adaptiveNutNumGrapplers.value
-    const offset=((trackedSlot-.5)/count-.5)*p.adaptiveNutGrapplerLength.value*p.launchSystemForwardScaleFactor.value
+  hooks.adjustTrackedFrame=(f,time)=>{
+    const {nut,motion,feederTime}=launch
+    const t=nut.adjustedTime(app.launchSystem.animationTimeAt(time))-feederTime
+    const {s,v}=screwStateAtTime(motion,Math.max(0,Math.min(t,motion.duration)))
+    const index=trackedSlot-(nut.adaptiveNutNumGrapplers+1)/2
+    const offset=index*nut.axialSpacing(s,v,index).spacing*app.d.launchSystemForwardScaleFactor.value
     f.point.addScaledVector(f.forward,offset);f.componentPoint.addScaledVector(f.forward,offset)
+    // Pan from the selected slot to the saved view's orbit target.
+    f.point.addScaledVector(new THREE.Vector3().crossVectors(f.forward,f.upward),.89977)
+      .addScaledVector(f.forward,-.79431).addScaledVector(f.upward,-2.09616)
     f.localPoint=app.planetCoordSys.worldToLocal(f.point.clone())
   }
   const screwMaterials=new Map(),padMaterials=new Map(),screwVisibility=new Map(),meshMaterials=new Map()

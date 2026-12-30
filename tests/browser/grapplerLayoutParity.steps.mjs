@@ -7,13 +7,18 @@ export default async function({page,screenshot}) {
  const results=[]
  for(const preset of ['grapplerSubsystem','grapplerEngineering']){
   const url=new URL(page.url())
-  if(url.searchParams.get('preset')!==preset){url.search='';url.searchParams.set('preset',preset);await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:240000})}
+  if(url.searchParams.get('preset')!==preset){
+   url.search='';url.searchParams.set('preset',preset)
+   // Compare the same fixed arm spacing as the reference subsystem.
+   if(preset==='grapplerEngineering')url.searchParams.set('view',JSON.stringify({preset,parameters:{adaptiveNutGrapplerAxialTravel:false}}))
+   await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:240000})
+  }
   await page.waitForFunction(()=>window.grapplerEngineering||document.querySelector('.startup-error'),{timeout:240000})
   const result=await page.evaluate(async()=>{
    const v=window.grapplerEngineering,a=window.tetheredRing?.app
    if(!v)return {error:document.querySelector('.startup-error')?.textContent}
    await v.planningReady
-   // Compare the same selection; production inspection defaults to five slots.
+   // Compare the same single-slot selection in both presets.
    if(a)v.gui.controllersRecursive().find(c=>c.property==='nSlots').setValue(1)
    await v.forceChart.ready
    if(a)v.draw({force:true});else v.shotApp.render()
@@ -21,7 +26,7 @@ export default async function({page,screenshot}) {
    return {gui:rect(v.gui.domElement),sidebar:rect((a??v.shotApp).sidebar.root),
     chart:['chartLeft','chartTop','chartWidth','chartHeight'].map(k=>p[k].value),
     slot:v.state.slotNumber,architecture:p.launcherArchitecture.value,
-    physical:['launcherMassDriverExitVelocity','launchVehicleMassDriverForwardAcceleration','adaptiveNutNumGrapplers','adaptiveNutGrapplerSequencingMode'].map(k=>p[k].value),
+    physical:['launcherMassDriverExitVelocity','launchVehicleMassDriverForwardAcceleration','adaptiveNutNumGrapplers','adaptiveNutGrapplerSequencingMode','adaptiveNutGrapplerAxialTravel'].map(k=>p[k].value),
     end:v.launch.endTime,points:v.forceChart.data.points,
     production:!!a&&v.launch.motion===a.launchSystem.screwMotion,
     controlled:v.gui.controllersRecursive().some(c=>c.property==='mode')}

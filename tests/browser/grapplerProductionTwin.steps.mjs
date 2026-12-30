@@ -13,10 +13,14 @@ export default async function({page,screenshot}) {
     const countVisible=()=>model.grappler.pads.instanceIds.filter(id=>model.grappler.pads.instances[id].visible).length
     const initial=countVisible()
     const initialSelection={center:view.state.slotNumber,first:model.userData.grapplerInspection.firstSlot,nSlots:view.state.nSlots}
+    const {poses}=view.launch.atTime(view.state.time)
+    initialSelection.gripping=poses.grapplerPoses.slice(initialSelection.first,initialSelection.first+initialSelection.nSlots)
+      .filter(p=>p.attached).length
     const slot=view.gui.controllersRecursive().find(c=>c.property==='slotNumber')
     const count=view.gui.controllersRecursive().find(c=>c.property==='nSlots')
     const time=view.gui.controllersRecursive().find(c=>c.property==='time')
-    time.setValue(3.8334433333332747)
+    // Test hiding the loaded centre while outer carriages are parked.
+    time.setValue(6)
     const history=view.forceChart.data
     const readout=()=>Array.from(document.querySelectorAll('.grappler-force-readout [data-newtons]'),row=>Number(row.dataset.newtons))
     const initialForces=readout()
@@ -46,7 +50,7 @@ export default async function({page,screenshot}) {
       return {time:view.state.time,attached:poses.grapplerPoses.slice(firstSlot,firstSlot+nSlots).filter(p=>p.attached).length,
         arrows:model.children.filter(o=>o.name==='engineeringForce').length}
     }
-    const released=sampleForces(50),engaged=sampleForces(138)
+    const released=sampleForces(10),engaged=sampleForces(138)
     return {architecture:app.d.launcherArchitecture.value,orthographic:app.camera3d.isOrthographicCamera,
       realModel:app.scene.getObjectById(model.id)===model,realMotion:view.launch.motion===app.launchSystem.screwMotion,
       initial,initialSelection,cameraChange,selected,released,engaged,slot:saved.state.grappler.slotNumber,nSlots:saved.state.grappler.nSlots,
@@ -58,17 +62,21 @@ export default async function({page,screenshot}) {
   assert.ok(!result.error,result.error)
   assert.equal(result.architecture,1)
   assert.ok(result.orthographic&&result.realModel&&result.realMotion)
-  assert.equal(result.initialSelection.nSlots,15)
-  assert.equal(result.initial,60);assert.equal(result.selected,8)
+  assert.equal(result.initialSelection.nSlots,59)
+  assert.equal(result.initialSelection.gripping,45)
+  for (const key of ['adaptiveNutGrapplerMaxGapSpeed','adaptiveNutGrapplerMaxSlideSpeed','adaptiveNutGrapplerSlideHoldTime','adaptiveNutGrapplerSlideTransitionTime']) {
+    assert.ok(result.fields.includes(key))
+  }
+  assert.equal(result.initial,4*result.initialSelection.nSlots);assert.equal(result.selected,8)
   assert.ok(result.cameraChange<1e-6,'changing nSlots moved the camera')
-  assert.equal(result.initialSelection.first,result.initialSelection.center-8)
+  assert.equal(result.initialSelection.first,result.initialSelection.center-1-Math.floor(result.initialSelection.nSlots/2))
   assert.ok(result.sameHistory)
   assert.ok(result.initialForces[0]>0)
   assert.deepEqual(result.fewerForces,result.initialForces)
   assert.deepEqual(result.hiddenForces,result.initialForces)
   assert.equal(result.hiddenArrows,0)
   assert.equal(result.slot,15);assert.equal(result.nSlots,2)
-  assert.ok(Math.abs(result.released.time-50)<.001)
+  assert.ok(Math.abs(result.released.time-10)<.001)
   assert.equal(result.released.attached,0)
   assert.equal(result.released.arrows,0)
   assert.ok(Math.abs(result.engaged.time-138)<.001)

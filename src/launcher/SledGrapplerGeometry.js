@@ -26,6 +26,7 @@ function isOnThread(padStartDistance, threadStartDistance) {
 
 
 class SledGrapplerPlacementInfo {
+  static maxPhaseTime = .01 // seconds either side of the middle grappler
   constructor(
     shaftRadius = 1,
     threadRadius = 2,
@@ -120,7 +121,7 @@ class SledGrapplerPlacementInfo {
     if (!isOnThread(this._padStart + advance, this.threadStartDistance)) return false
     const time = threadTime(this._phasePosition + advance, this.initialVelocity, this.initialDistance, this.acceleration, this.motion)
     const midway = threadTime(this._midwayPosition + advance, this.initialVelocity, this.initialDistance, this.acceleration, this.motion)
-    return Math.abs(time - midway) <= 0.01
+    return Math.abs(time - midway) <= SledGrapplerPlacementInfo.maxPhaseTime
   }
 
   phaseAt(t) {
@@ -149,7 +150,8 @@ class SledGrapplerPlacementInfo {
   }
 
   // forcedStarts: use this number of flights instead of the screw's here (see threadStartsChange).
-  generatePlacementInfo(grapplerDistance, launchSledGrapplerRangeFactor, forcedStarts) {
+  generatePlacementInfo(grapplerDistance, launchSledGrapplerRangeFactor, forcedStarts, carriageSpeed = 0,
+    sliding = false) {
     // See LauncherMathDocumentation.docx for the derivation of the following equations
 
 
@@ -178,7 +180,7 @@ class SledGrapplerPlacementInfo {
     // nutSpeed (the additional rotation is the screw's turning: revolutionsPerSecond). Exactly: the
     // thread time changes by 1 / threadSpeed per metre. (A finite difference here is out by about
     // acceleration * step / (2 * speed), as large as the drift itself at the fast end.)
-    this.rotationRate = this.revolutionsPerSecond * (1 + this.nutSpeed / Math.min(-1e-9, rateOfChangeInForwardDisplacement))
+    this.rotationRate = this.revolutionsPerSecond * (1 + (this.nutSpeed + carriageSpeed) / Math.min(-1e-9, rateOfChangeInForwardDisplacement))
     // Calculate the maximum theoretical value for rotationAwayFromMidPoint
     const maxRotationAwayFromMidPoint = 0.5 / threadStarts
 
@@ -202,7 +204,8 @@ class SledGrapplerPlacementInfo {
     this.rotationAway = rotationAwayFromMidPoint
     this.maxRotationAway = maxRotationAwayFromMidPoint
     this.rotationAwayLimit = rotationAwayLimit
-    this.engageable = isOnThread(this.distanceToSledAft + grapplerDistance, this.threadStartDistance) && (Math.abs(time - this.midwayTime) <= 0.01)
+    this.engageable = isOnThread(this.distanceToSledAft + grapplerDistance, this.threadStartDistance) &&
+      (sliding || Math.abs(time - this.midwayTime) <= SledGrapplerPlacementInfo.maxPhaseTime)
     // The thread phase in cycles (whole numbers halfway between flights), now and `t` s from now (the
     // nut moving on at nutSpeed and its acceleration), unwrapped: see grapplerSwitchover.js.
     this._phase = rotationsWithTwistFrac * threadStarts
@@ -210,7 +213,7 @@ class SledGrapplerPlacementInfo {
     this._phaseTime = time
     this._padStart = this.distanceToSledAft + grapplerDistance
 
-    if (!isOnThread(this.distanceToSledAft + grapplerDistance, this.threadStartDistance) || (Math.abs(time - this.midwayTime) > 0.01)) {
+    if (!this.engageable) {
       // Not on the thread yet, or too far (in thread phase) from the middle grappler: disengaged.
       this.switchoverSignal = 1
     }

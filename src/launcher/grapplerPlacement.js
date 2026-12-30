@@ -35,6 +35,31 @@ export function grapplerHopFlights(starts, range) {
   return 1
 }
 
+// Budget at most 5% of the remaining drive window for joining a strip.
+// Once aligned, neighbours repeat the same long hops at no extra cost.
+export const stripGripBudget = .05
+
+// The packed group starts on consecutive flights. As it spreads out, each
+// pad drifts toward the centre flight. A shorter first hop puts it on the
+// centre pad's sequence of every second (or third) flight. Change back to
+// full hops at the centre of the landing flight, where both poses agree.
+export function alignEntryStrip(ctx, centerFlight, entryTurns, flights, driving, circlingAtEntry) {
+  const { info, screwTurns } = ctx
+  const starts = info.threadStarts
+  const offset = Math.round(centerFlight - entryTurns * starts)
+  const first = Math.abs(offset) % flights
+  ctx.screwTurns -= centerFlight / starts
+  if (!driving || !first) return
+  const drift = Math.sign(offset) * (info.contactTurns(0) + screwTurns - entryTurns) * starts
+  // With slower sliders the first grip already uses the arm's travel.
+  // Let it complete a full hop before taking the shorter alignment hop.
+  const delay = circlingAtEntry && Math.abs(offset) > flights ? flights : 0
+  if (drift < delay + first) {
+    ctx.screwTurns = screwTurns - entryTurns
+    if (drift >= delay || !delay) ctx.hopFlights = first
+  }
+}
+
 // The pad's angle (radians, wrapped to [-pi, pi]) when it simply follows the flight it is over.
 export const followingAngle = (info) => ((info.offset.θ + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI
 
@@ -68,11 +93,11 @@ export function originalGrapplerPose(info, padLiftPortion, padTwistPortion, out 
 // Estimate action times from the existing full-travel hop setting. Lift and
 // untwist retain their nominal times; swing time scales with the distance moved.
 // All angles here are turns relative to the nut, and rates are turns per second.
-export function grapplerRepositionTiming(info, switchoverTime, padLiftPortion = .1, padTwistPortion = .1, screwTurns = info.additionalRotation) {
+export function grapplerRepositionTiming(info, switchoverTime, padLiftPortion = .1, padTwistPortion = .1, screwTurns = info.additionalRotation, hopFlights) {
   const rate = Math.abs(info.rotationRate)
   const range = info.launchSledGrapplerMaxRangeOfMotion
   if (!info.engageable || !(range > 0) || !Number.isFinite(rate)) return null
-  const flights = grapplerHopFlights(info.threadStarts, range)
+  const flights = hopFlights ?? grapplerHopFlights(info.threadStarts, range)
   const limit = flights * info.maxRotationAway
   // The contact face shifts both ends of the grip interval by the same angle.
   // Pick the nearest pad contact, so that offset shifts the handover instead
@@ -109,7 +134,7 @@ function timedSwitchoverSignal(info, timing) {
 // Drift slows during acceleration and speeds up during braking. Locate the
 // threshold once per slot on each leg, independently of playback direction.
 // The cycle straddling it keeps the decision made at its start.
-export function gripTimeBoundary(sampleAt, from, to, braking, minimumGripTime) {
+export function gripTimeBoundary(sampleAt, from, to, braking, minimumGripTime, preferStrip = true) {
   const exit = to
   const qualifiesAt = time => {
     const sample = sampleAt(time)
@@ -133,8 +158,10 @@ export function gripTimeBoundary(sampleAt, from, to, braking, minimumGripTime) {
     else to = mid
   }
   const time = braking ? from : to
-  const { turns, direction } = sampleAt(time)
-  return { time, turns, direction }
+  const { turns, direction, flights } = sampleAt(time)
+  const wait = stripGripBudget * (exit - time)
+  const later = preferStrip && !braking && flights > 1 && sampleAt(time + wait)
+  return { time, turns, direction, stripDrift: later ? Math.abs(later.turns - turns) : 0 }
 }
 
 export function gripCycleAllowed(boundary, braking, time, info, timing) {
@@ -149,14 +176,19 @@ export function gripCycleAllowed(boundary, braking, time, info, timing) {
 // A parked pad can start on ANY installed flight. Anchor its repeating hops
 // at the first handover after it qualifies, keeping that alignment on rewind
 // and during braking. The launch angle is common to both contact samples.
-export function alignGripCycle(entry, time, info, timing, screwTurns) {
+export function alignGripCycle(entry, time, info, timing, screwTurns, stripFlight = 0) {
   if (timing.flights === 1 || !entry.direction) return
   const pitch = 1 / info.threadStarts
   const contactAtEntry = entry.turns + (screwTurns - time * info.revolutionsPerSecond)
   const direction = entry.direction
   const firstFlight = Math.floor((direction * contactAtEntry + timing.limit) / pitch) + 1
+  // Prefer a common sequence if its first handover falls inside the budget.
+  // Decide once from the entry conditions, never by moving an attached pad.
+  const skip = ((direction * stripFlight - firstFlight) % timing.flights + timing.flights) % timing.flights
+  const wait = (firstFlight + skip) * pitch - timing.limit - direction * contactAtEntry
+  const flight = wait <= entry.stripDrift ? firstFlight + skip : firstFlight
   const spacing = 2 * timing.limit
-  const relative = timing.away - direction * (firstFlight % timing.flights) * pitch
+  const relative = timing.away - direction * (flight % timing.flights) * pitch
   timing.away = relative - spacing * Math.round(relative / spacing)
 }
 
@@ -164,8 +196,8 @@ export function originalConstantRateSwitchoverSignal(info, switchoverTime) {
   return timedSwitchoverSignal(info, grapplerRepositionTiming(info, switchoverTime))
 }
 
-export function originalConstantRateGrapplerPose(info, padLiftPortion, padTwistPortion, switchoverTime, out = {}, allowCycle, screwTurns) {
-  let timing = grapplerRepositionTiming(info, switchoverTime, padLiftPortion, padTwistPortion, screwTurns)
+export function originalConstantRateGrapplerPose(info, padLiftPortion, padTwistPortion, switchoverTime, out = {}, allowCycle, screwTurns, hopFlights) {
+  let timing = grapplerRepositionTiming(info, switchoverTime, padLiftPortion, padTwistPortion, screwTurns, hopFlights)
   if (timing && !timing.stationary && allowCycle && !allowCycle(info, timing)) timing = null
   // Once lifted and untwisted, swing from the release angle at constant
   // speed rather than continuing to drift with the departing flight.
@@ -183,7 +215,7 @@ export function grapplerPose(mode, ctx, out = {}) {
     return ctx.plan.pose(ctx.i, ctx.deltaT, ctx.info, out)
   }
   if (mode === grapplerSequencingModes.OriginalConstantRate) {
-    return originalConstantRateGrapplerPose(ctx.info, ctx.padLiftPortion, ctx.padTwistPortion, ctx.switchoverTime, out, ctx.allowCycle, ctx.screwTurns)
+    return originalConstantRateGrapplerPose(ctx.info, ctx.padLiftPortion, ctx.padTwistPortion, ctx.switchoverTime, out, ctx.allowCycle, ctx.screwTurns, ctx.hopFlights)
   }
   return originalGrapplerPose(ctx.info, ctx.padLiftPortion, ctx.padTwistPortion, out)
 }

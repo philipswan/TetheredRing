@@ -1899,8 +1899,8 @@ function flightPaths(guidParamWithUnits, nonGUIParams) {
 // Use the real launcher curves and bracket inventory; the engineering viewer
 // filters the actual digital-twin scene rather than building inspection models.
 function productionGrapplerEngineering(params,options) {
-  // Same physical configuration as grapplerSubsystem; inspection changes only display.
   toMarsHawaiiLauncherPresets(params,options)
+  params.adaptiveNutGrapplerAxialTravel.value=true
   options.allowUndergroundCamera=true
   params.launcherArchitecture.value=1
   params.visualExaggerationX.value=1
@@ -1912,7 +1912,7 @@ function productionGrapplerEngineering(params,options) {
   for(const key of ['numVirtualAdaptiveNuts','numVirtualLaunchSleds','numVirtualLaunchVehicles'])params[key].value=1
   options.initialShotWindow=launcher=>{
     // The requested opening frame, through the end of recovery (before stowing).
-    const start=26+14/60
+    const start=26.97176333333334
     const end=launcher.launchSimTime('virtualAdaptiveNuts',0,launcher.timeWithinFeederRail+launcher.screwMotion.duration)
     return {start,end}
   }

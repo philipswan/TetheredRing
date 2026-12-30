@@ -60,7 +60,7 @@ export async function startBracketEngineeringView(app,{title='Bracket engineerin
     const point=curve?.getLength()>0?curve.getPointAt(closestCurveDistance(curve,f.position)/curve.getLength()):f.position.clone()
     app.planetCoordSys.updateWorldMatrix(true,false)
     const frame={componentPoint:app.planetCoordSys.localToWorld(f.position.clone()),point:app.planetCoordSys.localToWorld(point.clone()),localPoint:point,curve,forward:f.forward.clone().transformDirection(app.planetCoordSys.matrixWorld),upward:f.upward.clone().transformDirection(app.planetCoordSys.matrixWorld)}
-    hooks.adjustTrackedFrame?.(frame)
+    hooks.adjustTrackedFrame?.(frame,time)
     targetCache={key,frame};return frame
   }
   const followComponent=({resetOrientation=false}={})=>{

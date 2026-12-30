@@ -37,8 +37,7 @@ export function createGrapplerPlaybackGeometry(params, sample, motion, threadLay
   { includeScrews = true, screwWindow = sample.screwWindow } = {}) {
   const p = key => params[key].value
   const length = p('adaptiveNutGrapplerLength'), count = p('adaptiveNutNumGrapplers')
-  const first = (p('adaptiveNutBodyLength') - length) / 2
-  const grapplerDistance = first + sample.slotIndex * length / count
+  const grapplerDistance = sample.slotDistance - length / (2 * count)
   // As in the launcher's screwGeometryDistance, retain the last threaded
   // profile while parked rather than shaping the pad for a zero-speed helix.
   const geometryDistance = Math.min(sample.poseDistance, motion?.screwEndDistance ?? Infinity)

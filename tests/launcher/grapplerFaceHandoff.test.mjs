@@ -253,9 +253,11 @@ test('real pad and actuator instances change faces continuously and mirror the s
             }
           }
           const hardware = model.grappler.hardware.instances
-          for (let part = 0; part < 12; part++) {
-            const a = new Vector3().setFromMatrixPosition(hardware[i * 48 + row * 24 + part].matrix)
-            const b = new Vector3().setFromMatrixPosition(hardware[i * 48 + row * 24 + 12 + part].matrix)
+          const partsPerPad = hardware.length / pads.instances.length
+          const leftStart = (i * 4 + row * 2) * partsPerPad
+          for (let part = 0; part < partsPerPad; part++) {
+            const a = new Vector3().setFromMatrixPosition(hardware[leftStart + part].matrix)
+            const b = new Vector3().setFromMatrixPosition(hardware[leftStart + partsPerPad + part].matrix)
             near(a.x, -b.x)
             near(a.y, b.y)
             near(a.z, b.z)
