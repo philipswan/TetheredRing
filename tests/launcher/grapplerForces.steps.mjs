@@ -35,7 +35,7 @@ export default async function ({ page, screenshot }) {
       const origins = view.scene.getObjectsByProperty('name', 'engineeringPad').map(pad => pad.position.toArray())
       const rows = Object.fromEntries([...document.querySelectorAll('.grappler-force-readout [data-newtons]')]
         .map(row => [row.dataset.component, { value: Number(row.dataset.newtons), color: row.style.color }]))
-      return { peak: view.peakForce, arrows, forces, origins, rows }
+      return { peak: view.peakForce, arrows, forces, origins, rows, controlled: view.state.mode === 'Controlled load' }
     }, time)
   }
   function check(sample) {
@@ -58,7 +58,10 @@ export default async function ({ page, screenshot }) {
         }
         sum += magnitude
       }
-      assert.ok(Math.abs(sample.rows[component].value - sum / 4) < 1e-8)
+      // Only axial and resultant magnitudes are identical across all loaded slots.
+      if (sample.controlled || component === 'total' || component === 'y') {
+        assert.ok(Math.abs(sample.rows[component].value - sum / 4) < 1e-8)
+      }
     }
     assert.equal(new Set(Object.values(sample.rows).map(row => row.color)).size, 4)
   }

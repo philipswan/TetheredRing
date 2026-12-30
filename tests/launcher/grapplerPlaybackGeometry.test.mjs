@@ -7,6 +7,8 @@ import { applyPreset } from '../../src/presets/presets.js'
 import { createGrapplerLaunchPlayback } from '../../src/launcher/grapplerLaunchPlayback.js'
 import { createGrapplerPlaybackGeometry } from '../../src/launcher/grapplerPlaybackGeometry.js'
 import { screwStateAtDistance } from '../../src/launcher/rampMotion.js'
+import {engineeringFlightProfile} from '../../src/launcher/grapplerEngineeringProfile.js'
+import {screwProfileFaceAngle} from '../../src/launcher/screwFlightProfile.js'
 
 const definitions = createParameterDefinitions()
 applyPreset('toMarsHawaii', definitions, {})
@@ -120,7 +122,7 @@ test('engaged pads contact the actual screw triangles within 0.05 mm after mirro
   const { motion } = playback
   const entryTime = (p('launcherMassDriver2InitialVelocity') - p('launcherMassDriver1InitialVelocity')) /
     p('launchVehicleMassDriverForwardAcceleration')
-  for (const time of [entryTime + 0.2, motion.horizontalTime / 3, motion.horizontalTime - 1,
+  for (const time of [1.2666666666666693, entryTime + 0.2, motion.horizontalTime / 3, motion.horizontalTime - 1,
     (motion.brakingStartTime + motion.screwEndTime) / 2, motion.screwEndTime - 1]) {
     const sample = attachedSample(time), result = make(sample)
     try {
@@ -142,6 +144,33 @@ test('engaged pads contact the actual screw triangles within 0.05 mm after mirro
     }
     finally { dispose(result) }
   }
+})
+
+test('center pad stays outside the screw flight volume at the reported entry frame',()=>{
+  const sample=playback.atTime(26.26666666666667-25,middle),result=make(sample)
+  const profile=engineeringFlightProfile(params)
+  assert.ok(sample.pose.attached)
+  try{
+    const vertices=result.padGeometry.attributes.position
+    for(const side of [-1,1])for(const row of [0,Math.PI]){
+      const transform=padMatrix(result,side,row)
+      for(let i=0;i<vertices.count;i++){
+        const point=new Vector3().fromBufferAttribute(vertices,i).applyMatrix4(transform)
+        const distance=sample.distance+sample.slotDistance+point.y
+        const screw=result.screws.find(s=>distance>=s.centre-s.length/2&&distance<=s.centre+s.length/2)
+        if(!screw)continue
+        const local=point.applyMatrix4(screwMatrix(sample,screw,side).invert())
+        const radius=Math.hypot(local.x,local.z)
+        if(radius<=profile.root||radius>=profile.tip)continue
+        const step=2*Math.PI/screw.starts
+        const angle=Math.atan2(-local.x,local.z)-sample.contact.phaseAt(distance)
+        const relative=angle-step*Math.floor(angle/step+.5)
+        const pitch=sample.contact.speedAt(distance)/(2*Math.PI*p('launcherMassDriverScrewRevolutionsPerSecond')*profile.tip)
+        const half=screwProfileFaceAngle(profile,radius,pitch,1)
+        assert.ok(Math.abs(relative)>=half-.00005/radius,`Pad vertex ${i} penetrates the flight`)
+      }
+    }
+  }finally{dispose(result)}
 })
 
 test('rewinding reproduces the same geometry and each returned resource has independent ownership', () => {

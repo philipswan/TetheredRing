@@ -16,13 +16,11 @@ export function productionGrapplerLoadAt(params,launcher,nut,time) {
   // Launch zero starts after its feeder transit; screw phase uses the global launch clock.
   const globalTime = time + launcher.timeWithinFeederRail
   const preparing=state.s<(nut.screwStartDistance??0)
-  const poseDistance=preparing?nut.screwStartDistance:state.s
-  const poseSpeed=preparing?screwStateAtDistance(motion,poseDistance).v:state.v
-  const onScrews=!preparing&&(motion.screwEndDistance===undefined||state.s<motion.screwEndDistance)&&
-    (nut.threadLayout?.flightsAt(state.s+nut.initialDistance)??1)>0
+  const poseDistance=state.s
+  const poseSpeed=state.v
+  const onScrews=motion.screwEndDistance===undefined||state.s<motion.screwEndDistance
   const poses = nut.grapplerStateAt(poseDistance, (globalTime * nut.screwRevolutionsPerSecond) % 1,
-    globalTime, 0, onScrews||preparing, poseSpeed)
-  if(preparing)poses.grapplerPoses.forEach(pose=>{pose.attached=false})
+    globalTime, 0, onScrews, poseSpeed)
   return {state,braking,forwardForce:preparing||time>=motion.screwEndTime?0:forwardForce,poses,poseSpeed,globalTime}
 }
 

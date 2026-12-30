@@ -37,7 +37,7 @@ function fixture(operatingPoint = () => ({})) {
   return { params, launch, calls }
 }
 
-function expectedMean(params, sample, firstSlot, nSlots) {
+function expectedMean(params, sample) {
   const p = key => params[key].value
   const loadedFace = sample.forwardForce < 0 ? 1 : 0
   const radius = (p('launcherMassDriverScrewShaftOuterRadius') + p('adaptiveNutShaftToGrapplerPad') +
@@ -45,19 +45,19 @@ function expectedMean(params, sample, firstSlot, nSlots) {
   const engaged = sample.poses.grapplerPoses.filter((pose, slot) =>
     pose.attached && sample.poses.grapplerFaceMix[slot] === loadedFace).length
   const expected = { total: 0, x: 0, y: 0, z: 0 }
-  for (let slot = firstSlot; slot < firstSlot + nSlots; slot++) {
+  for (let slot = 0; slot < sample.poses.grapplerPoses.length; slot++) {
     const pose = sample.poses.grapplerPoses[slot], mix = sample.poses.grapplerFaceMix[slot]
-    const loaded = pose.attached && mix === loadedFace && engaged > 0
+    if (!pose.attached || mix !== loadedFace) continue
     const liftTheta = -(2 * mix - 1) * pose.lift * p('adaptiveNutGrapplerPadLiftAwayDistance') /
       sample.poses.grapplerOffset[slot].r * Math.sin(Math.atan(sample.poses.grapplerThreadPitch[slot]))
     for (const side of [-1, 1]) for (const row of [0, Math.PI]) {
       const force = grapplerContactForce(params, {
-        forwardForce: loaded ? sample.forwardForce / (4 * engaged) : 0,
+        forwardForce: sample.forwardForce / (4 * engaged),
         speed: sample.poseSpeed, radius, angle: pose.alpha + liftTheta, side, row,
         faceAngleAt: r => engineeringFlightFaceAngle(params, r, sample.poseSpeed, mix > 0.5 ? 1 : -1),
       })
-      expected.total += force.length() / (4 * nSlots)
-      for (const axis of ['x', 'y', 'z']) expected[axis] += Math.abs(force[axis]) / (4 * nSlots)
+      expected.total += force.length() / (4 * engaged)
+      for (const axis of ['x', 'y', 'z']) expected[axis] += Math.abs(force[axis]) / (4 * engaged)
     }
   }
   return expected
@@ -66,9 +66,8 @@ function expectedMean(params, sample, firstSlot, nSlots) {
 test('full-launch chart retains a dense braking grid and exact physical transition boundaries', () => {
   const { params, launch, calls } = fixture()
   launch.screwStartDistance = 4
-  const result = sampleGrapplerForceChart(params, launch, { firstSlot: 1, nSlots: 2, steps: 8 })
-  assert.deepEqual({ start: result.start, end: result.end, units: result.units, firstSlot: result.firstSlot,
-    nSlots: result.nSlots }, { start: 0, end: 25, units: 'N', firstSlot: 1, nSlots: 2 })
+  const result = sampleGrapplerForceChart(params, launch, { steps: 8 })
+  assert.deepEqual([result.start, result.end, result.units], [0, 25, 'N'])
   const times = result.points.map(point => point.time)
   assert.equal(times[0], 0)
   assert.equal(times.at(-1), 25)
@@ -82,11 +81,11 @@ test('full-launch chart retains a dense braking grid and exact physical transiti
   }
   assert.ok(result.points.find(point => point.time === 20 - 1e-7).total > 0)
   for (const point of result.points.filter(point => point.time >= 20)) {
-    assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0 })
+    assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0, loadedPads: 0 })
   }
   assert.equal(calls.length, result.points.filter(point => point.time < 20).length)
   assert.equal(new Set(calls.map(call => call.time)).size, calls.length, 'Only one whole-nut pose evaluation per time')
-  assert.ok(calls.every(call => call.slot === 1))
+  assert.ok(calls.every(call => call.slot === undefined))
   assert.equal(launch.currentTime, 13)
   assert.equal(launch.selectedSlot, 3)
   assert.deepEqual(launch.clock, { time: 13, paused: true })
@@ -97,12 +96,12 @@ test('acceleration and braking use their respective loaded faces and preserve pe
     forwardForce: time < 10 ? 8000 : -32000,
     mixes: time < 10 ? [0, 0, 1, 0] : [1, 1, 0, 1],
   }))
-  const result = sampleGrapplerForceChart(params, launch, { firstSlot: 0, nSlots: 1, steps: 4 })
+  const result = sampleGrapplerForceChart(params, launch, { steps: 4 })
   const drive = result.points.find(point => point.time === 0)
   const brake = result.points.find(point => point.time === 10)
   assert.ok(drive.total > 0 && brake.total > 0)
   for (const point of [drive, brake]) {
-    const expected = expectedMean(params, launch.atTime(point.time), 0, 1)
+    const expected = expectedMean(params, launch.atTime(point.time))
     for (const axis of ['total', 'x', 'y', 'z']) near(point[axis], expected[axis])
   }
   near(drive.y, 8000 / (4 * 3))
@@ -112,43 +111,43 @@ test('acceleration and braking use their respective loaded faces and preserve pe
 
 test('mean component magnitudes match all four rendered pads and cannot cancel through mirroring', () => {
   const { params, launch } = fixture(() => ({ lift: [0, 0.3, 0, 0], angles: [0.4, -0.2, 0.1, 0] }))
-  const result = sampleGrapplerForceChart(params, launch, { firstSlot: 0, nSlots: 3, steps: 2 })
+  const result = sampleGrapplerForceChart(params, launch, { steps: 2 })
   for (const point of result.points.filter(point => point.time < 20)) {
-    const expected = expectedMean(params, launch.atTime(point.time), 0, 3)
+    const expected = expectedMean(params, launch.atTime(point.time))
     for (const axis of ['total', 'x', 'y', 'z']) near(point[axis], expected[axis])
     assert.ok(point.x > 0 && point.y > 0 && point.z > 0)
     assert.ok(point.total > Math.hypot(point.x, point.z), 'The total force includes the forward component')
   }
 })
 
-test('every installed loaded slot shares demand, while detached and wrong-face displayed pads average as zero', () => {
+test('all loaded pads share demand regardless of which slots are visible', () => {
   const { params, launch } = fixture(() => ({ forwardForce: -8000,
     attached: [true, false, true, true], mixes: [1, 1, 0, 1] }))
-  const point = sampleGrapplerForceChart(params, launch, { firstSlot: 1, nSlots: 3, steps: 2 }).points[0]
-  const expected = expectedMean(params, launch.atTime(point.time), 1, 3)
+  const point = sampleGrapplerForceChart(params, launch, { steps: 2 }).points[0]
+  const expected = expectedMean(params, launch.atTime(point.time))
   for (const axis of ['total', 'x', 'y', 'z']) near(point[axis], expected[axis])
-  near(point.y, 8000 / (4 * 2) / 3)
-  const detached = sampleGrapplerForceChart(params, launch, { firstSlot: 1, nSlots: 1, steps: 2 }).points[0]
-  const wrongFace = sampleGrapplerForceChart(params, launch, { firstSlot: 2, nSlots: 1, steps: 2 }).points[0]
-  assert.deepEqual(detached, { time: 0, total: 0, x: 0, y: 0, z: 0 })
-  assert.deepEqual(wrongFace, detached)
+  assert.equal(point.loadedPads, 8)
+  near(point.y, 8000 / 8)
+  for (const firstSlot of [0, 1, 2, 3]) {
+    const hidden = sampleGrapplerForceChart(params, launch, { firstSlot, nSlots: 1, steps: 2 })
+    assert.deepEqual(hidden.points[0], point)
+  }
 })
 
 test('no force or no supporting grapplers yields a finite zero chart', () => {
   for (const state of [{ forwardForce: 0 }, { attached: [false, false, false, false] }]) {
     const { params, launch } = fixture(() => state)
     const result = sampleGrapplerForceChart(params, launch, { steps: 2 })
-    for (const point of result.points) assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0 })
+    for (const point of result.points) assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0, loadedPads: 0 })
   }
 })
 
-test('real Hawaii traces include acceleration and braking, match displayed pad means, and retain both zero-load tails', () => {
+test('real Hawaii traces include acceleration and braking, match the mean across all load-bearing pads, and retain both zero-load tails', () => {
   const definitions = createParameterDefinitions()
   applyPreset('toMarsHawaii', definitions, {})
   const params = new ParameterStore(definitions).derived
   const launch = createGrapplerLaunchPlayback(params)
-  const firstSlot = Math.floor(params.adaptiveNutNumGrapplers.value / 2), nSlots = 3
-  const options = { firstSlot, nSlots, steps: 32 }
+  const options = { steps: 32 }
   const result = sampleGrapplerForceChart(params, launch, options)
   assert.equal(result.start, 0)
   assert.equal(result.end, launch.endTime)
@@ -159,22 +158,21 @@ test('real Hawaii traces include acceleration and braking, match displayed pad m
   const entry = screwStateAtDistance(launch.motion, launch.screwStartDistance).t
   assert.ok(result.points.some(point => point.time === entry), 'Retain exact physical screw entry')
   for (const point of result.points.filter(point => point.time < entry)) {
-    assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0 })
+    assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0, loadedPads: 0 })
   }
   for (const point of result.points.filter(point => point.time < launch.motion.screwEndTime)) {
-    const expected = expectedMean(params, launch.atTime(point.time, firstSlot), firstSlot, nSlots)
+    const expected = expectedMean(params, launch.atTime(point.time))
     for (const axis of ['total', 'x', 'y', 'z']) near(point[axis], expected[axis])
   }
   for (const point of result.points.filter(point => point.time >= launch.motion.screwEndTime)) {
-    assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0 })
+    assert.deepEqual(point, { time: point.time, total: 0, x: 0, y: 0, z: 0, loadedPads: 0 })
   }
   assert.deepEqual(sampleGrapplerForceChart(params, launch, options), result, 'Sampling must be deterministic after random seeks')
 })
 
-test('invalid slot selections, sample counts and launch or braking ranges fail explicitly', () => {
+test('invalid sample counts and launch or braking ranges fail explicitly', () => {
   const { params, launch } = fixture()
-  for (const options of [{ firstSlot: -1 }, { firstSlot: 0.5 }, { firstSlot: 4 }, { nSlots: 0 },
-    { nSlots: 5 }, { firstSlot: 3, nSlots: 2 }, { steps: 1 }, { steps: 2.5 }, { steps: Infinity }]) {
+  for (const options of [{ steps: 1 }, { steps: 2.5 }, { steps: Infinity }]) {
     assert.throws(() => sampleGrapplerForceChart(params, launch, options), RangeError)
   }
   for (const start of [NaN, -1, 30]) {

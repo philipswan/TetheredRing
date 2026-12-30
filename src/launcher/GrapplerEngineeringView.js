@@ -16,6 +16,7 @@ import { createGrapplerLaunchPlayback } from './grapplerLaunchPlayback.js'
 import { createGrapplerPlaybackGeometry } from './grapplerPlaybackGeometry.js'
 import { installGrapplerShotControls } from './GrapplerShotApp.js'
 import { GrapplerForceChartView } from './GrapplerForceChartView.js'
+import { meanLoadedPadForce } from './grapplerForceChart.js'
 import { GrapplerPlanBuilder } from './GrapplerPlanBuilder.js'
 import { restoreGrapplerPlan } from './grapplerCompiledPlan.js'
 import { track } from '../core/PendingWork.js'
@@ -63,7 +64,6 @@ export function startGrapplerEngineeringView(container) {
   forceReadout.className = 'grappler-force-readout'
   forceReadout.style.cssText = 'position:absolute;right:16px;bottom:16px;background:#101820e8;padding:12px;font:13px/1.6 monospace;pointer-events:none;color:#fff'
   const forceTitle = document.createElement('div')
-  forceTitle.textContent = 'Force on pad: mean magnitude (4 pads)'
   forceReadout.appendChild(forceTitle)
   const forceRows = Object.fromEntries(Object.entries(forceColors).map(([component, color]) => {
     const row = document.createElement('div')
@@ -156,7 +156,7 @@ export function startGrapplerEngineeringView(container) {
   })
 
   forceChart.sample = (source) => planBuilder && source.launch === launch
-    ? planBuilder.request('chart', { selection: { firstSlot: source.firstSlot, nSlots: source.nSlots } })
+    ? planBuilder.request('chart')
     : null
 
   function parametersChanged({ pause = true } = {}) {
@@ -291,13 +291,15 @@ export function startGrapplerEngineeringView(container) {
     }
   }
   function updateForceReadout() {
+    const system = state.mode === 'Launch playback' ? meanLoadedPadForce(params, snapshot) : null
     for (const [component, row] of Object.entries(forceRows)) {
-      const mean = padEstimates.reduce((sum, { contactForce }) =>
+      const mean = system ? system[component] : padEstimates.reduce((sum, { contactForce }) =>
         sum + (component === 'total' ? contactForce.length() : Math.abs(contactForce[component])), 0) / padEstimates.length
       row.textContent = `${component === 'total' ? '|F| ' : `|F${component}|`}: ${format(mean / 1000)} kN`
       row.dataset.newtons = mean
     }
-    forceTitle.textContent = `Force on pad: mean magnitude (${padEstimates.length} pads)`
+    forceTitle.textContent = system ? `Mean force per loaded pad (${system.loadedPads} loaded)` :
+      `Mean force per pad (${padEstimates.length} pads)`
     scaleReadout.textContent = peakForce > 0
       ? `2 m = ${format(peakForce / 1000)} kN (sampled shot peak)`
       : 'No screw load in this shot window'
@@ -324,7 +326,7 @@ export function startGrapplerEngineeringView(container) {
     state.slotNumber = Math.max(1, Math.min(maximumFirstSlot,
       Number.isFinite(state.slotNumber) ? Math.round(state.slotNumber) : 1))
     slotController.max(maximumFirstSlot)
-    forceChart.update(launch, state)
+    forceChart.update(launch)
     if (state.mode === 'Controlled load') manualFolder.show(); else manualFolder.hide()
     if (state.mode === 'Launch playback') rebuildLaunch(); else rebuildControlled()
     updateForceReadout()

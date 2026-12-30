@@ -13,7 +13,6 @@ export default async function ({ page, screenshot }) {
       count: forceChart.data.points.length, cursor: forceChart.chart.cursor.visible,
       acceleration: forceChart.data.points.some(point => point.time < view.launch.motion.brakingStartTime && point.total > 0),
       deceleration: forceChart.data.points.some(point => point.time > view.launch.motion.brakingStartTime && point.total > 0),
-      firstSlot: forceChart.data.firstSlot,
       peak: view.peakForce,
       choices: forceChart.controls.choices().map(curve => curve.name),
       chartControl: view.gui.controllersRecursive().some(control => control.property === 'showXYChart'),
@@ -64,11 +63,11 @@ export default async function ({ page, screenshot }) {
   const selection = await page.evaluate(async () => {
     const view = window.grapplerEngineering, chart = view.forceChart
     const control = view.gui.controllersRecursive().find(control => control.property === 'nSlots')
-    const oldReady = chart.ready
+    const oldReady = chart.ready, data = chart.data
     control.setValue(2)
     control.setValue(3)
     await chart.ready
-    const group = { nSlots: chart.data.nSlots, firstSlot: chart.data.firstSlot, changed: oldReady !== chart.ready }
+    const group = { sameHistory: chart.data === data, sameRequest: oldReady === chart.ready }
     chart.controls.setRange(10, 20)
     const preview = { start: chart.chart.minX, shotStart: view.shots.shot.parameters.chartStartTime,
       forceWindow: view.forceWindow, peak: view.peakForce }
@@ -84,7 +83,7 @@ export default async function ({ page, screenshot }) {
       restored: { start: chart.chart.minX, end: chart.chart.maxX,
         forceWindow: view.forceWindow, peak: view.peakForce } }
   })
-  assert.deepEqual(selection.group, { nSlots: 3, firstSlot: initial.firstSlot, changed: true })
+  assert.deepEqual(selection.group, { sameHistory: true, sameRequest: true })
   assert.equal(selection.preview.shotStart, initial.start, 'Preview edits must preserve the saved shot baseline')
   assert.deepEqual(selection.preview.forceWindow, { start: 10, end: 20 })
   assert.ok(selection.preview.peak > 0 && selection.preview.peak < initial.peak,
@@ -111,15 +110,14 @@ export default async function ({ page, screenshot }) {
     const hiddenPixel = readPixel(), controlsHidden = chart.controls.root.hidden
     show.setValue(true)
     view.gui.controllersRecursive().find(control => control.property === 'nSlots').setValue(2)
-    // Start capture before the debounce fires: even a no-terrain-wait recording
-    // must synchronously complete the requested chart data before its first frame.
+    // Changing the visible count should leave the chart ready for capture.
     let frame
     await view.shots.runFixedStep({ width: 640, height: 480, fps: 1, waitForTerrain: false,
       perFrame: index => index === 0 ? view.shots.jumpToSimTime(view.launch.motion.brakingStartTime + 1) : false,
       progressLabel: () => 'Grappler chart capture',
       afterFrame(index, canvas) {
         const ctx = canvas.getContext('2d'), rect = chart.overlays.chartRect
-        frame = { ready: chart.sampledSource === chart.source, nSlots: chart.data.nSlots,
+        frame = { ready: chart.sampledSource === chart.source, nSlots: view.state.nSlots,
           width: canvas.width, height: canvas.height,
           pixel: [...ctx.getImageData(Math.round(rect.x + 12), Math.round(rect.y + 12), 1, 1).data],
           controlsHidden: chart.controls.root.hidden }

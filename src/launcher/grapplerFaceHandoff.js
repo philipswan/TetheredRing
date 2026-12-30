@@ -1,6 +1,7 @@
 import { outAndBack, smootherstep } from './grapplerSwitchover.js'
 
 const MOVE = [0.4, 0.6]
+const RAISE = [0.12, 0.35]
 const ERROR = 'The grappler face handoff cannot retain engaged support within the acceleration/braking transition. Increase launchVehicleAccelerationTransitionTime, reduce adaptiveNutDecelerationJerk, or reduce adaptiveNutGrapplerSwitchoverTime.'
 
 export function faceHandoffEnvelope(ramp, braking, horizontalTime, forwardAcceleration) {
@@ -105,7 +106,9 @@ export class GrapplerFaceHandoffPlan {
     return {
       mix: smootherstep((p - MOVE[0]) / (MOVE[1] - MOVE[0])),
       lift: outAndBack([0, 0.15], p),
-      raise: outAndBack([0.12, 0.35], p),
+      raise: outAndBack(RAISE, p),
+      // Only swing between the two contact angles while clear of both faces.
+      swing: Math.max(0, Math.min(1, (p - RAISE[1]) / (1 - 2 * RAISE[1]))),
       neutral: outAndBack([0.25, 0.4], p),
       transferring: time > group.start && time < group.end,
     }

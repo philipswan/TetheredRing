@@ -111,23 +111,21 @@ export function createGrapplerLaunchPlayback(params) {
     const state = screwStateAtTime(motion, time)
     const globalTime = feederTime + time
     const preparing = state.s < screwStartDistance
-    const poseDistance = preparing ? screwStartDistance : state.s
-    const poseSpeed = preparing ? screwStateAtDistance(motion, poseDistance).v : state.v
-    const onScrews = !preparing && state.s < motion.screwEndDistance &&
-      threadLayout.flightsAt(state.s + nut.initialDistance) > 0
+    const poseDistance = state.s
+    const poseSpeed = state.v
+    const onScrews = state.s < motion.screwEndDistance
     // All displayed slots use the same planner snapshot. Evaluate the whole nut
     // once per timestamp, rather than once for every visible slot.
     if (poseCache?.time !== time) {
       const poses = nut.grapplerStateAt(poseDistance, (globalTime * nut.screwRevolutionsPerSecond) % 1,
-        globalTime, 0, onScrews || preparing, poseSpeed)
-      if (preparing) poses.grapplerPoses.forEach(pose => { pose.attached = false })
+        globalTime, 0, onScrews, poseSpeed)
       poseCache = { time, poses }
     }
     const { poses } = poseCache
     const phase = time >= motion.duration ? 'stopped' : preparing ? 'preparation'
       : time >= motion.screwEndTime ? 'electromagnetic'
         : time >= brakingStartTime ? 'deceleration' : 'acceleration'
-    const forwardForce = phase === 'stopped' || phase === 'electromagnetic' ? 0
+    const forwardForce = phase === 'stopped' || phase === 'electromagnetic' || preparing ? 0
       : time >= brakingStartTime ? -p('launcherAdaptiveNutMass') * braking.brakingAt(time - brakingStartTime)
         : trainMass * (time <= horizontalTime ? acceleration : ramp.atTime(time - horizontalTime).forward)
     const engagedSlots = poses.grapplerPoses.filter((pose, index) => pose.attached &&

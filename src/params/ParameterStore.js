@@ -76,9 +76,10 @@ export class ParameterStore {
         d.adaptiveNutBodyLength = {value:sizing.grapplerPadContactLength,units:'m'}
         d.adaptiveNutGrapplerLength = {value:sizing.grapplerPadContactLength,units:'m'}
         // Retain the configured pad density when contact sizing lengthens the nut.
-        // An even count keeps a grappler centred on the screw's reference trajectory.
+        // Use the smallest odd count above the requirement so one slot is central.
         const count = p.adaptiveNutNumGrapplers.value
-        d.adaptiveNutNumGrapplers = {value:Math.max(count,2*Math.ceil(count*sizing.grapplerPadContactLength/p.adaptiveNutGrapplerLength.value/2)),units:''}
+        const required = Math.max(count,count*sizing.grapplerPadContactLength/p.adaptiveNutGrapplerLength.value)
+        d.adaptiveNutNumGrapplers = {value:2*Math.floor((required+1)/2)+1,units:''}
       }
     }
     d.launchVehicleForwardsOffset = {value:launchTrainOffsets(d).vehicleForward,units:'m'}

@@ -21,7 +21,7 @@ self.onmessage = ({ data: { id, type, ...options } }) => {
       progress('Plan ready', 1)
       self.postMessage({ id, result: { compiled, peak } }, compiled.slots.map(slot => slot.buffer))
     } else if (type === 'chart') {
-      self.postMessage({ id, result: sampleGrapplerForceChart(params, launch, options.selection) })
+      self.postMessage({ id, result: sampleGrapplerForceChart(params, launch) })
     } else if (type === 'peak') {
       self.postMessage({ id, result: sampleGrapplerPeakForce(params, launch, options.window).maxForce })
     }

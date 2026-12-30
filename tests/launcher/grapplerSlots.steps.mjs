@@ -11,7 +11,9 @@ export default async function ({ page, screenshot }) {
       end: view.launch.endTime, horizontalEnd: view.launch.motion.horizontalTime,
       time: view.clock.time, paused: view.clock.paused, nSlots: view.state.nSlots,
       first: view.state.slotNumber, count: view.params.adaptiveNutNumGrapplers.value,
-      peak: view.peakForce, window: view.forceWindow }
+      peak: view.peakForce, window: view.forceWindow,
+      rows: Object.fromEntries([...document.querySelectorAll('.grappler-force-readout [data-newtons]')]
+        .map(row => [row.dataset.component, Number(row.dataset.newtons)])) }
   })
   assert.equal(initial.start, 0)
   near(initial.duration, initial.end)
@@ -74,13 +76,12 @@ export default async function ({ page, screenshot }) {
   assert.ok(multiple.contactVertices > 0)
   assert.ok(multiple.maximumGap < 0.00005, `Multi-slot pad contact gap ${multiple.maximumGap} m`)
   assert.equal(multiple.peak, initial.peak, 'Adding displayed slots must preserve force scaling')
-  assert.match(multiple.title, /12 pads/)
+  assert.match(multiple.title, /per loaded pad/)
+  assert.deepEqual(multiple.rows, initial.rows)
   for (const component of ['total', 'x', 'y', 'z']) {
     const arrows = multiple.arrows.filter(arrow => arrow.component === component)
     const expectedForces = multiple.forces.map(force => component === 'total' ? force :
       force.map((value, index) => index === { x: 0, y: 1, z: 2 }[component] ? value : 0))
-    const mean = expectedForces.reduce((sum, force) => sum + Math.hypot(...force), 0) / 12
-    near(multiple.rows[component], mean)
     assert.equal(arrows.length, expectedForces.filter(force => Math.hypot(...force) > 1e-9).length)
     const nonzero = expectedForces.map((force, index) => ({ force, index })).filter(({ force }) => Math.hypot(...force) > 1e-9)
     for (const [index, arrow] of arrows.entries()) {

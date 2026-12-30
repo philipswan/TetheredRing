@@ -40,7 +40,7 @@ export class GrapplerForceChartView {
       gui: { folder: () => this.folder, dispatch: () => this.applySettings(), refresh: () => this.refreshGui() } }
     this.controls = new ChartControls(chartApp, { series: [], fitRange: () => this.domain,
       rangeChanged: ({ start, end }) => this.rangeChanged?.({ start, end }),
-      help: 'Mean force magnitudes across the displayed pads. Detached pads contribute zero. Colors match the force arrows; time is measured from launch start.' })
+      help: 'Mean force magnitudes across all pads carrying the load on the adaptive nut, including those outside the view. Colors match the force arrows. Time is measured from launch start.' })
     this.folder.add({ apply: () => app.shots.applyChartSettingsToShot() }, 'apply').name('Apply chart settings to shot')
   }
 
@@ -66,9 +66,8 @@ export class GrapplerForceChartView {
     }
   }
 
-  update(launch, state) {
-    if (this.source?.launch === launch && this.source.firstSlot === state.slotNumber - 1 &&
-        this.source.nSlots === state.nSlots) return
+  update(launch) {
+    if (this.source?.launch === launch) return
     if (launch !== this.launch) {
       const follow = this.store.get('chartStartTime') === this.domain.start &&
         this.store.get('chartEndTime') === this.domain.end
@@ -82,9 +81,8 @@ export class GrapplerForceChartView {
       this.store.derive()
     }
     this.overlays.configureChart(this.store.derived)
-    this.source = { launch, firstSlot: state.slotNumber - 1, nSlots: state.nSlots }
-    const slots = state.nSlots === 1 ? `slot ${state.slotNumber}` : `slots ${state.slotNumber}–${state.slotNumber + state.nSlots - 1}`
-    this.chart.subtitle = `Mean magnitude · ${slots} · launch time`
+    this.source = { launch }
+    this.chart.subtitle = 'Mean per loaded pad · entire nut · launch time'
     this.chart.emptyMessage = 'Sampling force history…'
     this.chart.clearCurves()
     this.scheduleSample()
@@ -109,7 +107,7 @@ export class GrapplerForceChartView {
         this.timer = null
         try {
           const pending = this.sample?.(source)
-          const data = pending ? await pending : sampleGrapplerForceChart(this.store.derived, source.launch, source)
+          const data = pending ? await pending : sampleGrapplerForceChart(this.store.derived, source.launch)
           if (version !== this.sampleVersion) { resolve(); return }
           this.data = data
           this.sampledSource = source
@@ -129,7 +127,7 @@ export class GrapplerForceChartView {
         }
         finally { if (version === this.sampleVersion) this.resolvePending = null }
       }
-      // Coalesce slot-slider edits; playback and scrubbing never rebuild this data.
+      // Coalesce model edits. Visibility changes and scrubbing reuse the history.
       this.timer = setTimeout(this.runSample, 120)
     }))
   }

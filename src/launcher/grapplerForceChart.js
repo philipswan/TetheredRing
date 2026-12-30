@@ -3,27 +3,49 @@ import { engineeringFlightProfile } from './grapplerEngineeringProfile.js'
 import { screwProfileFaceAngle } from './screwFlightProfile.js'
 import { screwStateAtDistance } from './rampMotion.js'
 
-/** Mean per-pad force magnitudes for consecutive displayed slots over a launch.
- * Values are newtons, including zero for every detached pad or unloaded face.
- * All installed slots share the load; selecting fewer slots only changes the
- * displayed average. This samples production poses without changing a clock or
- * allocating pad meshes and strength estimates.
- */
-export function sampleGrapplerForceChart(params, launch, { firstSlot = 0, nSlots = 1, steps = 512 } = {}) {
-  const count = params.adaptiveNutNumGrapplers.value
-  const start = 0, end = launch.endTime, brakingStart = launch.motion.brakingStartTime
-  if (!Number.isInteger(count) || count < 1 || !Number.isInteger(firstSlot) || !Number.isInteger(nSlots) ||
-    firstSlot < 0 || nSlots < 1 || firstSlot + nSlots > count) {
-    throw new RangeError('The force chart requires consecutive slots inside the installed grappler count.')
-  }
-  if (!Number.isInteger(steps) || steps < 2) throw new RangeError('The force chart requires at least two sampling intervals.')
-  if (![brakingStart, end].every(Number.isFinite) || brakingStart < start || brakingStart > end) {
-    throw new RangeError('The force chart requires finite, ordered launch, braking and stop times.')
-  }
+// The chart and live readout describe every pad carrying the screw load.
+// A view may draw arrows for a subset without changing the mean.
+export function meanLoadedPadForce(params, sample, { profile, visitSlot } = {}) {
+  const mean = { total: 0, x: 0, y: 0, z: 0, loadedPads: 0 }
+  if (!sample?.forwardForce) return mean
+  const loadedFace = sample.forwardForce < 0 ? 1 : 0
+  const { grapplerPoses, grapplerFaceMix, grapplerOffset, grapplerThreadPitch } = sample.poses
+  const engagedSlots = grapplerPoses.reduce((total, pose, index) => total +
+    (pose.attached && grapplerFaceMix[index] === loadedFace ? 1 : 0), 0)
+  if (!engagedSlots) return mean
+  profile ??= engineeringFlightProfile(params)
+  mean.loadedPads = 4 * engagedSlots
   const p = key => params[key].value
   const radius = (p('launcherMassDriverScrewShaftOuterRadius') + p('adaptiveNutShaftToGrapplerPad') +
     p('launcherMassDriverScrewThreadRadius')) / 2
   const omega = 2 * Math.PI * p('launcherMassDriverScrewRevolutionsPerSecond')
+  const forwardForce = sample.forwardForce / mean.loadedPads
+  const faceAngleAt = r => screwProfileFaceAngle(profile, r,
+    sample.poseSpeed / (omega * profile.tip), loadedFace === 1 ? 1 : -1)
+  for (let slot = 0; slot < grapplerPoses.length; slot++) {
+    const pose = grapplerPoses[slot], mix = grapplerFaceMix[slot]
+    if (!pose.attached || mix !== loadedFace) continue
+    const lift = pose.lift * p('adaptiveNutGrapplerPadLiftAwayDistance')
+    const liftTheta = lift === 0 ? 0 : -(2 * mix - 1) * lift / grapplerOffset[slot].r *
+      Math.sin(Math.atan(grapplerThreadPitch[slot]))
+    const contact = { forwardForce, speed: sample.poseSpeed, radius, angle: pose.alpha + liftTheta, faceAngleAt }
+    const force = grapplerContactForce(params, contact)
+    // All four pads in a slot have equal component magnitudes by symmetry.
+    mean.total += force.length() / engagedSlots
+    mean.x += Math.abs(force.x) / engagedSlots
+    mean.y += Math.abs(force.y) / engagedSlots
+    mean.z += Math.abs(force.z) / engagedSlots
+    visitSlot?.(slot, contact)
+  }
+  return mean
+}
+
+export function sampleGrapplerForceChart(params, launch, { steps = 512 } = {}) {
+  const start = 0, end = launch.endTime, brakingStart = launch.motion.brakingStartTime
+  if (!Number.isInteger(steps) || steps < 2) throw new RangeError('The force chart requires at least two sampling intervals.')
+  if (![brakingStart, end].every(Number.isFinite) || brakingStart < start || brakingStart > end) {
+    throw new RangeError('The force chart requires finite, ordered launch, braking and stop times.')
+  }
   const profile = engineeringFlightProfile(params)
   const times = new Set([start, end])
   const add = time => {
@@ -51,36 +73,8 @@ export function sampleGrapplerForceChart(params, launch, { firstSlot = 0, nSlots
     boundary(group.end - launch.feederTime)
   }
   const points = [...times].sort((a, b) => a - b).map(time => {
-    const point = { time, total: 0, x: 0, y: 0, z: 0 }
-    if (time >= launch.motion.screwEndTime || time === end) return point
-    // atTime computes the whole nut once; use its pose arrays for every selected
-    // slot instead of requesting and reconstructing a snapshot for each one.
-    const sample = launch.atTime(time, firstSlot)
-    const loadedFace = sample.forwardForce < 0 ? 1 : 0
-    const { grapplerPoses, grapplerFaceMix, grapplerOffset, grapplerThreadPitch } = sample.poses
-    const engagedSlots = grapplerPoses.reduce((total, pose, index) => total +
-      (pose.attached && grapplerFaceMix[index] === loadedFace ? 1 : 0), 0)
-    if (engagedSlots === 0 || sample.forwardForce === 0) return point
-    const forwardForce = sample.forwardForce / (4 * engagedSlots)
-    const faceAngleAt = r => screwProfileFaceAngle(profile, r,
-      sample.poseSpeed / (omega * profile.tip), loadedFace === 1 ? 1 : -1)
-    for (let slot = firstSlot; slot < firstSlot + nSlots; slot++) {
-      const pose = grapplerPoses[slot], mix = grapplerFaceMix[slot]
-      if (!pose.attached || mix !== loadedFace) continue
-      const lift = pose.lift * p('adaptiveNutGrapplerPadLiftAwayDistance')
-      const liftTheta = lift === 0 ? 0 : -(2 * mix - 1) * lift / grapplerOffset[slot].r *
-        Math.sin(Math.atan(grapplerThreadPitch[slot]))
-      const force = grapplerContactForce(params, { forwardForce, speed: sample.poseSpeed, radius,
-        angle: pose.alpha + liftTheta, faceAngleAt })
-      // Left/right mirroring and the opposite row reverse transverse signs.
-      // Their four magnitudes match, so one pad represents this slot without
-      // allowing vector cancellation or evaluating the same magnitudes four times.
-      point.total += force.length() / nSlots
-      point.x += Math.abs(force.x) / nSlots
-      point.y += Math.abs(force.y) / nSlots
-      point.z += Math.abs(force.z) / nSlots
-    }
-    return point
+    const sample = time >= launch.motion.screwEndTime || time === end ? null : launch.atTime(time)
+    return { time, ...meanLoadedPadForce(params, sample, { profile }) }
   })
-  return { start, end, units: 'N', firstSlot, nSlots, points }
+  return { start, end, units: 'N', points }
 }

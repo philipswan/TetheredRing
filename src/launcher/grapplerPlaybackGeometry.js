@@ -39,15 +39,18 @@ export function createGrapplerPlaybackGeometry(params, sample, motion, threadLay
   const length = p('adaptiveNutGrapplerLength'), count = p('adaptiveNutNumGrapplers')
   const first = (p('adaptiveNutBodyLength') - length) / 2
   const grapplerDistance = first + sample.slotIndex * length / count
+  // As in the launcher's screwGeometryDistance, retain the last threaded
+  // profile while parked rather than shaping the pad for a zero-speed helix.
+  const geometryDistance = Math.min(sample.poseDistance, motion?.screwEndDistance ?? Infinity)
   const build = side => {
-    const info = virtualAdaptiveNut.placementInfo(sample.poseDistance, 0, side)
+    const info = virtualAdaptiveNut.placementInfo(geometryDistance, 0, side)
     info.generatePlacementInfo(grapplerDistance, p('adaptiveNutGrapplerRangeFactor'))
     return new SledGrapplerGeometry(
       p('launcherMassDriverScrewShaftOuterRadius'), p('launcherMassDriverScrewThreadRadius'),
       p('launcherMassDriverScrewThreadThickness'), info.threadStarts,
       p('launcherMassDriverScrewRevolutionsPerSecond'), p('launchVehicleMassDriverForwardAcceleration'),
       p('launcherMassDriver1InitialVelocity'), p('adaptiveNutBodyLength') / 2,
-      sample.poseDistance, length, count, p('adaptiveNutGrapplerMagnetThickness'),
+      geometryDistance, length, count, p('adaptiveNutGrapplerMagnetThickness'),
       p('adaptiveNutBetweenGrapplerFactor'), p('adaptiveNutShaftToGrapplerPad'), 0,
       grapplerDistance, info.offset, threadLayout.threadStartDistance, motion, side,
       p('launcherMassDriverScrewThreadTaperRatio'), screwFlightMaterial(params))

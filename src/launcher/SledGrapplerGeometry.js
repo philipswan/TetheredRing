@@ -106,6 +106,13 @@ class SledGrapplerPlacementInfo {
     return this._phase
   }
 
+  // Unwrapped contact angle in turns. The launch's initial screw angle cancels
+  // when measuring how far a flight has drifted between two times.
+  contactTurns(time) {
+    const face = this.offset.θ / (2 * Math.PI) - this.rotationAway
+    return this.revolutionsPerSecond * (time + this._phaseTime) + face - Math.round(face)
+  }
+
   // Whether the grappler may grip the screw `t` s from now (the nut moving on as in phaseAt): it must be
   // over the thread, and close (in thread time) to the middle grappler. engageable is this now.
   engageableAt(t) {

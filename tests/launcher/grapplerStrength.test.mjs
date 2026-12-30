@@ -206,7 +206,7 @@ test('real pose snapshots produce X-Z estimates; a trajectory with unsupported l
 })
 
 
-test('production chart prepares entry poses without reporting screw loads on the linear motor section', () => {
+test('production chart preserves progressive pad contact without reporting screw loads on the linear motor section', () => {
   const params=fixture(),calls=[]
   const motion={initialVelocity:100,acceleration:10,horizontalTime:10,horizontalLength:1500,
     brakingStartTime:11,screwEndTime:12,screwEndDistance:2000,duration:13,
@@ -215,13 +215,14 @@ test('production chart prepares entry poses without reporting screw loads on the
     adaptiveNutBrakingProfile:{brakingAt:()=>20}}
   const nut={screwStartDistance:200,initialDistance:0,screwRevolutionsPerSecond:1,
     threadLayout:{flightsAt:()=>1},grapplerStateAt:(...args)=>{
-      calls.push(args);return {grapplerPoses:[{attached:args[4]}]}
+      calls.push(args);return {grapplerPoses:[{attached:args[4]&&args[0]>=200},{attached:args[4]&&args[0]+300>=200}]}
     }}
   const preparing=productionGrapplerLoadAt(params,launcher,nut,0)
   near(preparing.forwardForce,0)
-  near(calls[0][0],200)
-  assert.ok(preparing.poseSpeed>preparing.state.v)
+  near(calls[0][0],preparing.state.s)
+  near(preparing.poseSpeed,preparing.state.v)
   assert.equal(preparing.poses.grapplerPoses[0].attached,false)
+  assert.equal(preparing.poses.grapplerPoses[1].attached,true)
   const driving=productionGrapplerLoadAt(params,launcher,nut,3)
   assert.ok(driving.forwardForce>0)
   assert.equal(driving.poses.grapplerPoses[0].attached,true)

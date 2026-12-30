@@ -57,3 +57,21 @@ test('automatic contact sizing moves vehicle and sled together and preserves gra
   near(d.adaptiveNutNumGrapplers.value,p.adaptiveNutNumGrapplers.value)
   assert.notEqual(launchBodyColors.sled,launchBodyColors.adaptiveNut)
 })
+test('automatic grappler count is the smallest odd count above the sizing requirement', () => {
+  for (const configured of [64,65,66]) {
+    const p = createParameterDefinitions()
+    p.adaptiveNutNumGrapplers.value = configured
+    for (const length of [20,10000]) {
+      p.adaptiveNutGrapplerLength.value = length
+      const store = new ParameterStore(p), d = store.derived
+      const required = Math.max(configured,configured*d.adaptiveNutGrapplerLength.value/length)
+      const count = d.adaptiveNutNumGrapplers.value
+      assert.equal(count%2,1)
+      assert.ok(count>required)
+      assert.ok(count-2<=required)
+      near((Math.floor(count/2)+.5)*d.adaptiveNutGrapplerLength.value/count,d.adaptiveNutGrapplerLength.value/2)
+      store.derive()
+      assert.equal(d.adaptiveNutNumGrapplers.value,count)
+    }
+  }
+})

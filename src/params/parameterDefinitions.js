@@ -464,7 +464,7 @@ export function createParameterDefinitions() {
 
   adaptiveNutSpacingInSeconds: {value: 5, units: 's', autoMap: true, min: 0.1, max: 60, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutWidth: {value: 2, units: 'm', autoMap: true, min: .1, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
-  adaptiveNutElectromagneticBrakingEntrySpeed: {value: 200, units: 'm/s', autoMap: true, min: 1, max: 1000, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
+  adaptiveNutElectromagneticBrakingEntrySpeed: {value: 600, units: 'm/s', autoMap: true, min: 1, max: 1000, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutHeight: {value: 3.7, units: 'm', autoMap: true, min: .1, max: 20, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutAutoSize: {value: true, units: '', autoMap: true, onChange: 'updateLauncher', folder: 'Launcher'},
   adaptiveNutBodyLength: {value: 20, units: 'm', autoMap: true, min: .1, max: 200, onChange: 'updateLauncher', folder: 'Launcher'},
@@ -526,6 +526,8 @@ export function createParameterDefinitions() {
   // Face changes must fit the forward-force ramp-down/braking ramp-up while retaining engaged support;
   // incompatible transition, jerk or switchover settings fail explicitly instead of speeding up the hop.
   adaptiveNutGrapplerSwitchoverTime: {value: 0.6, units: 's', autoMap: true, min: 0.001, max: 10, onChange: 'updateLauncher', folder: 'Grapplers'},
+  // Constant-rate hops only. Decide at the start of a cycle, before moving off the parked position.
+  adaptiveNutGrapplerMinimumGripTime: {value: 1, units: 's', autoMap: true, min: 0, max: 10, onChange: 'updateLauncher', folder: 'Grapplers'},
   adaptiveNutGrapplerClearanceFactor: {value: 0.1, units: '', autoMap: true, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},
   adaptiveNutGrapplerBallJointClearance: {value: 0.1, units: 'm', autoMap: true, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},
   adaptiveNutGrapplerBallJointRadius: {value: 0.06, units: 'm', autoMap: true, min: 0, max: 1, step: 1, onChange: 'updateLauncher', folder: 'Grapplers'},

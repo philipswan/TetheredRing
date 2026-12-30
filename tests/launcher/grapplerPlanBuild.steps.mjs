@@ -39,8 +39,7 @@ export default async function ({ page, screenshot }) {
     // Compare main-thread playback from transferred motions against the same
     // launch and production planner evaluated in the worker's force sampler.
     const { sampleGrapplerForceChart } = await import('/src/launcher/grapplerForceChart.js')
-    const direct = sampleGrapplerForceChart(v.params, v.launch,
-      { firstSlot: v.state.slotNumber - 1, nSlots: v.state.nSlots })
+    const direct = sampleGrapplerForceChart(v.params, v.launch)
     result.chartMatches = direct.points.every((point, i) =>
       ['time', 'total', 'x', 'y', 'z'].every(key => Math.abs(point[key] - v.forceChart.data.points[i][key]) < 1e-6))
     result.supported = []

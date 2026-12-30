@@ -44,14 +44,63 @@ test('Hawaii playback spans both horizontal stages, screw braking and the comple
   near(stopped.distance, motion.samples.at(-1).s)
 })
 
-test('entry preparation follows production poses without claiming magnetic support', () => {
+test('entry preparation uses current motion without claiming magnetic propulsion', () => {
   const sample = playback.atTime(entryTime / 2, middle)
   assert.equal(sample.phase, 'preparation')
-  near(sample.poseDistance, playback.screwStartDistance)
-  near(sample.poseSpeed, p('launcherMassDriver2InitialVelocity'))
+  near(sample.poseDistance, sample.distance)
+  near(sample.poseSpeed, sample.speed)
+  assert.equal(sample.forwardForce,0)
   assert.equal(sample.engagedSlots, 0)
   assert.ok(sample.poses.grapplerPoses.every(pose => !pose.attached))
   near(sample.globalTime, sample.time + playback.feederTime)
+})
+
+test('center pad engages on physical entry before the nut rear reaches the screws',()=>{
+  const before=playback.atTime(26.233333333333334-25,middle)
+  const reported=playback.atTime(26.26666666666667-25,middle)
+  assert.equal(before.poses.grapplerPoses[middle].attached,false)
+  assert.equal(reported.poses.grapplerPoses[middle].attached,true)
+  assert.equal(reported.poses.grapplerPoses[0].attached,false)
+  assert.equal(reported.forwardForce,0)
+  assert.ok(reported.distance<playback.screwStartDistance)
+  const slotDistance=middle*p('adaptiveNutGrapplerLength')/count
+  const boundary=playback.screwStartDistance-slotDistance
+  const t=(-p('launcherMassDriver1InitialVelocity')+Math.sqrt(p('launcherMassDriver1InitialVelocity')**2+
+    2*p('launchVehicleMassDriverForwardAcceleration')*boundary))/p('launchVehicleMassDriverForwardAcceleration')
+  const a=playback.atTime(t-1e-6,middle).poses.grapplerPoses[middle]
+  const b=playback.atTime(t+1e-6,middle).poses.grapplerPoses[middle]
+  assert.equal(a.attached,false);assert.equal(b.attached,true)
+  for(const key of ['lift','raise','neutral','alpha'])near(a[key],b[key],1e-4)
+})
+
+test('short cycles stay parked through entry and the braking tail, including on rewind', () => {
+  assert.equal(p('adaptiveNutGrapplerMinimumGripTime'), 1)
+  const parked = { lift: 1, raise: 1, neutral: 1, alpha: 0, attached: false }
+  for (const t of [1.286683333, 1.5, 1.875]) {
+    const { poses } = playback.atTime(t)
+    assert.equal(poses.grapplerPoses[middle].attached, true)
+    for (const i of [middle - 1, middle + 1]) assert.deepEqual(poses.grapplerPoses[i], parked)
+  }
+  // The first eligible handover comes from the other set of four flights.
+  // Start moving from park, then stay on that flight for at least a second.
+  const starting = playback.atTime(2, middle - 1).pose
+  assert.ok(!starting.attached && starting.raise > 0 && starting.alpha !== 0)
+  for (const t of [2.6, 3.8334433333332747, 2.6]) {
+    const { poses } = playback.atTime(t)
+    for (const i of [middle - 1, middle + 1]) {
+      assert.equal(poses.grapplerThreadStarts[i], 8)
+      const pose = poses.grapplerPoses[i]
+      assert.ok(pose.attached)
+      const flight = (pose.alpha - poses.grapplerOffset[i].θ) * 8 / (2 * Math.PI)
+      near(flight, Math.round(flight))
+    }
+  }
+  // Slot 351 finishes its accepted braking grip, then skips the next cycle.
+  for (const t of [170, 170.5, 171, 170.5, 170]) {
+    const { pose } = playback.atTime(t, middle - 2)
+    if (t === 170) assert.ok(pose.attached)
+    else assert.deepEqual(pose, parked)
+  }
 })
 
 test('drive and brake loads use solved proper acceleration and the correct accelerated mass', () => {

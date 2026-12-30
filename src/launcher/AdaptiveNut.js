@@ -8,7 +8,8 @@ import * as tram from '../utils/tram.js'
 import { quaternionFromFrame } from '../curves/SuperCurves.js'
 import { MovingVirtualObject, curveFrameAtTime, parameterSignature } from './VirtualObject.js'
 import { PixelLOD } from '../scene/PixelLOD.js'
-import { grapplerPose, followingAngle, grapplerSequencingModes } from './grapplerPlacement.js'
+import { grapplerPose, followingAngle, grapplerSequencingModes,
+  grapplerRepositionTiming, gripTimeBoundary, gripCycleAllowed, alignGripCycle } from './grapplerPlacement.js'
 import { SubPixelFade, withSubPixelFade } from '../scene/SubPixelFade.js'
 import { GrapplerLatticePlan, effectivePhase } from './grapplerLattice.js'
 import { GrapplerFaceHandoffPlan, blendGrapplerPlacement } from './grapplerFaceHandoff.js'
@@ -383,6 +384,8 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     v.launcherMassDriverScrewUpwardsOffset = p('launcherMassDriverScrewUpwardsOffset')
     v.padLiftActuation = p('adaptiveNutGrapplerPadLiftAwayDistance')
     v.switchoverTime = p('adaptiveNutGrapplerSwitchoverTime')
+    v.minimumGripTime = p('adaptiveNutGrapplerMinimumGripTime')
+    v.gripBoundaries = { drive: [], brake: [] }
     // Which algorithm sequences the grapplers (see grapplerPlacement.js), and the 'original' algorithm's
     // switchover portions.
     v.sequencingMode = p('adaptiveNutGrapplerSequencingMode')
@@ -500,6 +503,27 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     return { f, position, centre, forward, upward, rightward, orientation }
   }
 
+  static gripBoundary(i, distance, braking) {
+    const v = virtualAdaptiveNut, motion = v.motion
+    const cache = braking ? v.gripBoundaries.brake : v.gripBoundaries.drive
+    if (cache[i]) return cache[i]
+    const sampleAt = time => {
+      const state = screwStateAtTime(motion, time)
+      const info = v.placementInfo(state.s, 0, braking ? 1 : -1)
+      info.nutSpeed = state.v
+      info.generatePlacementInfo(distance, v.adaptiveNutGrapplerRangeFactor)
+      const timing = grapplerRepositionTiming(info, v.switchoverTime, v.padLiftPortion, v.padTwistPortion)
+      if (!timing) return null
+      return { ...timing, turns: info.contactTurns(time), direction: Math.sign(info.rotationRate) }
+    }
+    // Start where this pad reaches the actual screw. The constant-pitch
+    // extension behind the launcher would give aft pads a false zero drift.
+    const from = braking ? motion.brakingStartTime :
+      screwStateAtDistance(motion, Math.max(0, v.screwStartDistance - distance)).t
+    const to = braking ? screwStateAtDistance(motion, motion.screwEndDistance - distance).t : motion.horizontalTime
+    return cache[i] = gripTimeBoundary(sampleAt, from, to, braking, v.minimumGripTime)
+  }
+
   // Shared by model placement and telemetry: no approximate switchover formulas in the chart.
   static grapplerStateAt(distanceToSledAft, additionalRotation, deltaT, launchTurn, onScrews, speed) {
     const v = virtualAdaptiveNut
@@ -511,6 +535,7 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     const info = makeInfo(distanceToSledAft, additionalRotation, facePlan ? -1 : tram.screwContactSide(v.motion, distanceToSledAft))
     const front = facePlan ? makeInfo(distanceToSledAft, additionalRotation, 1) : null
     info.nutSpeed = speed
+    if (front) front.nutSpeed = speed
     const plan = onScrews && v.sequencingMode === grapplerSequencingModes.Scheduled
       ? v.gripPlan(launchTurn)
       : null
@@ -519,23 +544,49 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
     const grapplerThreadPitch = []
     const grapplerThreadStarts = []
     const grapplerFaceMix = []
+    const checkGrip = v.sequencingMode === grapplerSequencingModes.OriginalConstantRate &&
+      v.minimumGripTime > 0 && Number.isFinite(v.motion?.screwEndTime)
+    const time = checkGrip ? screwStateAtDistance(v.motion, distanceToSledAft).t : 0
+    const braking = checkGrip && time >= v.motion.brakingStartTime
+    // Restore the whole turns lost to the renderer's modulo-one screw angle.
+    const screwTurns = additionalRotation + Math.round(launchTurn + deltaT * v.screwRevolutionsPerSecond - additionalRotation)
     for (let i = 0, grapplerDistance = firstGrapplerDistance; i<numGrapplers; i++, grapplerDistance += grapplerSpacing) {
       info.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor)
-      const mix = facePlan ? facePlan.state(i, deltaT).mix : info.contactSide > 0 ? 1 : 0
+      const transfer = facePlan?.state(i, deltaT)
+      const mix = transfer ? transfer.mix : info.contactSide > 0 ? 1 : 0
+      const ctx = { info, i, deltaT, plan, screwTurns, switchoverTime: v.switchoverTime, padLiftPortion: v.padLiftPortion, padTwistPortion: v.padTwistPortion }
+      if (checkGrip) ctx.allowCycle = (pad, timing) => {
+        const entry = v.gripBoundary(i, grapplerDistance, false)
+        alignGripCycle(entry, time, pad, timing, screwTurns)
+        const boundary = braking ? v.gripBoundary(i, grapplerDistance, true) : entry
+        return gripCycleAllowed(boundary, braking, time, pad, timing)
+      }
+      let transferAngle
       if (front) {
         front.generatePlacementInfo(grapplerDistance, v.adaptiveNutGrapplerRangeFactor)
+        // The nearest contact can be on a different flight on the braking
+        // face. Interpolate the two poses instead of wrapping mid-transfer.
+        if (v.sequencingMode === grapplerSequencingModes.OriginalConstantRate && transfer.swing > 0 && transfer.swing < 1) {
+          const rearAngle = grapplerPose(v.sequencingMode, ctx).alpha
+          const frontAngle = grapplerPose(v.sequencingMode, { ...ctx, info: front }).alpha
+          transferAngle = rearAngle + transfer.swing * (frontAngle - rearAngle)
+        }
         blendGrapplerPlacement(info, front, mix)
       }
       grapplerFaceMix[i] = mix
       // Which flight it grips, or where it is in a hop between them (grapplerPlacement.js selects the
       // sequencing algorithm); off the screws, parked.
       info.alpha = followingAngle(info)
-      const onPhysicalScrew = onScrews && (v.motion?.screwEndDistance === undefined
+      const canPose = onScrews && (v.motion?.screwEndDistance === undefined
         || distanceToSledAft + grapplerDistance < v.motion.screwEndDistance)
-      grapplerPoses[i] = onPhysicalScrew
-        ? grapplerPose(v.sequencingMode, { info, i, deltaT, plan, switchoverTime: v.switchoverTime, padLiftPortion: v.padLiftPortion, padTwistPortion: v.padTwistPortion }, {})
+      grapplerPoses[i] = canPose
+        ? grapplerPose(v.sequencingMode, ctx)
         : { lift: 1, raise: 1, neutral: 1, alpha: 0, attached: false }
-      if (onPhysicalScrew && facePlan) grapplerPoses[i] = facePlan.pose(i, deltaT, grapplerPoses[i])
+      if (canPose && transferAngle !== undefined) grapplerPoses[i].alpha = transferAngle
+      if (canPose && facePlan) grapplerPoses[i] = facePlan.pose(i, deltaT, grapplerPoses[i])
+      // Preposition on the actual approaching helix without claiming contact
+      // before this pad reaches the first installed screw segment.
+      if(distanceToSledAft+grapplerDistance < (v.screwStartDistance??0))grapplerPoses[i].attached=false
       grapplerOffset[i] = info.offset
       grapplerThreadPitch[i] = info.threadPitch
       grapplerThreadStarts[i] = info.threadStarts
@@ -610,17 +661,15 @@ export class virtualAdaptiveNut extends MovingVirtualObject {
 
     // Engage the grapplers only if we're on the part of the curve path that has the twin-screws (not
     // while still leaving the terminal)
-    const onScrews = (v.motion?.screwEndDistance === undefined || distanceToSledAft < v.motion.screwEndDistance) && (distanceToSledAft >= (v.screwStartDistance ?? 0)) && (layout.flightsAt(distanceToSledAft + initialDistance) > 0) && !frame.f.egress && ((relevantCurve.name=='massDriver1Curve') || (relevantCurve.name=='massDriver2Curve') || (relevantCurve.name==='launchRampCurve0' && !frame.f.fallingBack))
+    const onScrews = (v.motion?.screwEndDistance === undefined || distanceToSledAft < v.motion.screwEndDistance) && !frame.f.egress && ((relevantCurve.name=='massDriver1Curve') || (relevantCurve.name=='massDriver2Curve') || (relevantCurve.name==='launchRampCurve0' && !frame.f.fallingBack))
     const speed = v.motion ? screwStateAtDistance(v.motion, distanceToSledAft).v : Math.sqrt(Math.max(1, initialVelocity**2 + 2 * acceleration * Math.max(0, distanceToSledAft)))
     const launchTurn = (((this.timeLaunched * screwRevolutionsPerSecond) % 1) + 1) % 1
-    // Prepare the entry helix during the linear-motor phase, using the same global screw clock.
-    const preparing = !frame.f.egress && !frame.f.fallingBack && relevantCurve.name === 'massDriver1Curve'
-    const poseDistance = preparing ? Math.max(distanceToSledAft, v.screwStartDistance ?? 0) : distanceToSledAft
-    const poseSpeed = preparing && v.motion ? screwStateAtDistance(v.motion, poseDistance).v : speed
+    // The front pads can reach the screws while the rear remains in the
+    // linear-motor section. Pose every pad at the actual current position.
+    const poseDistance = distanceToSledAft
+    const poseSpeed = speed
     const { info, grapplerOffset, grapplerPoses, grapplerThreadPitch, grapplerThreadStarts, grapplerFaceMix } =
-      v.grapplerStateAt(poseDistance, additionalRotation, deltaT, launchTurn, onScrews || preparing, poseSpeed)
-
-    if (preparing) grapplerPoses.forEach(pose => { pose.attached = false })
+      v.grapplerStateAt(poseDistance, additionalRotation, deltaT, launchTurn, onScrews, poseSpeed)
 
     // Regenerate the pad geometry deterministically: the key depends only on the nut's speed (a pure
     // function of time), contact face, and acceleration/braking branch. Geometry is built at the
