@@ -141,7 +141,10 @@ export class RingAssembly {
           }
         }
       }
-      list.forEach(tether => Highlights.tag(tether, 'tethers'))
+      list.forEach(tether => {
+        tether.visible = d.showTethers.value
+        Highlights.tag(tether, 'tethers')
+      })
       this.tethers.push(list)
     }
   }
