@@ -357,7 +357,7 @@ export function createParameterDefinitions() {
   launcherMassDriverScrewSidewaysOffset: {value: 3, units: "m", autoMap: true, min: -100, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewUpwardsOffset: {value: 0, units: "m", autoMap: true, min: -100, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewRevolutionsPerSecond: {value: 169, units: "", autoMap: true, min: 0, max: 1000, onChange: 'updateLauncher', folder: 'Launcher'},
-  launcherMassDriverScrewBracketThickness: {value: 0.05, units: "m", autoMap: true, min: 0, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
+  launcherMassDriverScrewBracketThickness: {value: 0.005, units: "m", autoMap: true, min: 0, max: 1, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewBracketDensity: {value: 7850, units: "kg/m3", autoMap: true, min: 0, max: 20000, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewBracketMaterialCost: {value: 1, units: "USD/kg", autoMap: true, min: 0, max: 100, onChange: 'updateLauncher', folder: 'Launcher'},
   launcherMassDriverScrewNumBrackets: {value: 80000, units: "", autoMap: true, min: 0, max: 20000, step: 1, onChange: 'updateLauncher', folder: 'Launcher'},
